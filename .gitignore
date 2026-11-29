@@ -1,0 +1,24 @@
+# Python & virtual environments
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Large datasets & model weights
+data/raw/
+data/processed/
+*.tar
+*.ckpt
+*.pt
+*.pth
+*.onnx
+
+# Node / React / Hardhat
+node_modules/
+frontend/dist/
+contracts/cache/
+contracts/artifacts/
+
+# macOS & env files
+.DS_Store
+.env
