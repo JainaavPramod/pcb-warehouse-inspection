@@ -1,0 +1,101 @@
+[
+  {
+    "subset": "pcb1",
+    "normal_count": 1004,
+    "anomaly_count": 100,
+    "total_count": 1104,
+    "matches_expected_counts": true,
+    "unique_dimensions_wxhxc": [
+      "1404x1070x3"
+    ],
+    "unreadable_images": 0,
+    "missing_masks": 0,
+    "unreadable_masks": 0,
+    "dimension_mismatches": 0,
+    "empty_anomaly_masks": 0,
+    "raw_mask_unique_values": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "max_instance_id": 4,
+    "mean_defect_area_pct": 0.9312
+  },
+  {
+    "subset": "pcb2",
+    "normal_count": 1001,
+    "anomaly_count": 100,
+    "total_count": 1101,
+    "matches_expected_counts": true,
+    "unique_dimensions_wxhxc": [
+      "1404x1070x3"
+    ],
+    "unreadable_images": 0,
+    "missing_masks": 0,
+    "unreadable_masks": 0,
+    "dimension_mismatches": 0,
+    "empty_anomaly_masks": 0,
+    "raw_mask_unique_values": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "max_instance_id": 4,
+    "mean_defect_area_pct": 0.413
+  },
+  {
+    "subset": "pcb3",
+    "normal_count": 1006,
+    "anomaly_count": 100,
+    "total_count": 1106,
+    "matches_expected_counts": true,
+    "unique_dimensions_wxhxc": [
+      "1562x960x3"
+    ],
+    "unreadable_images": 0,
+    "missing_masks": 0,
+    "unreadable_masks": 0,
+    "dimension_mismatches": 0,
+    "empty_anomaly_masks": 0,
+    "raw_mask_unique_values": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "max_instance_id": 4,
+    "mean_defect_area_pct": 0.5068
+  },
+  {
+    "subset": "pcb4",
+    "normal_count": 1005,
+    "anomaly_count": 100,
+    "total_count": 1105,
+    "matches_expected_counts": true,
+    "unique_dimensions_wxhxc": [
+      "1358x1104x3"
+    ],
+    "unreadable_images": 0,
+    "missing_masks": 0,
+    "unreadable_masks": 0,
+    "dimension_mismatches": 0,
+    "empty_anomaly_masks": 0,
+    "raw_mask_unique_values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "max_instance_id": 7,
+    "mean_defect_area_pct": 1.3229
+  }
+]

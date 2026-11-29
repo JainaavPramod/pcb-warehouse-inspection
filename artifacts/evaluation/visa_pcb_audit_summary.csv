@@ -1,0 +1,5 @@
+subset,normal_count,anomaly_count,total_count,matches_expected_counts,unique_dimensions_wxhxc,unreadable_images,missing_masks,unreadable_masks,dimension_mismatches,empty_anomaly_masks,raw_mask_unique_values,max_instance_id,mean_defect_area_pct
+pcb1,1004,100,1104,True,['1404x1070x3'],0,0,0,0,0,"[0, 1, 2, 3, 4]",4,0.9312
+pcb2,1001,100,1101,True,['1404x1070x3'],0,0,0,0,0,"[0, 1, 2, 3, 4]",4,0.413
+pcb3,1006,100,1106,True,['1562x960x3'],0,0,0,0,0,"[0, 1, 2, 3, 4]",4,0.5068
+pcb4,1005,100,1105,True,['1358x1104x3'],0,0,0,0,0,"[0, 1, 2, 3, 4, 5, 6, 7]",7,1.3229
