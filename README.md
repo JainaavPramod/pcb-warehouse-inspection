@@ -7,7 +7,7 @@ AI-based warehouse receiving inspection system for Printed Circuit Boards (`PCB1
 ```text
 pcb-warehouse-inspection/
 ├── README.md
-├── ANN_PROJECT_SPECIFICATION.md
+├── ANN_PROJECT_SPEC.md
 ├── configs/                  # Model, dataset, and triage threshold configs
 ├── data/                     # VisA setup instructions & split metadata (raw/processed gitignored)
 │   └── splits/               # Saved train / calibration / test split CSVs
