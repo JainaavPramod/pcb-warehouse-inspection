@@ -511,3 +511,106 @@ def test_input_validation_rejects_blank_fields_and_inverted_thresholds(api_conte
         json={"supplier_name": "   ", "notes": "Blank supplier"},
     )
     assert blank_ship.status_code == 422
+
+
+def test_demo_samples_endpoint_present_and_absent(
+    api_context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client: TestClient = api_context["client"]
+    samples_dir = PROJECT_ROOT / "data" / "demo_samples"
+
+    resp = client.get("/api/demo/samples")
+    assert resp.status_code == 200
+    samples = resp.json()
+
+    if samples_dir.exists():
+        assert len(samples) == 8
+        assert {s["product_id"] for s in samples} == {"PCB-001", "PCB-002", "PCB-003", "PCB-004"}
+        assert {s["subset"] for s in samples} == {"pcb1", "pcb2", "pcb3", "pcb4"}
+        for s in samples:
+            assert s["label"] in {"Normal", "Anomalous"}
+            assert s["preview_url"].startswith("/static/demo_samples/")
+            img_resp = client.get(s["preview_url"])
+            assert img_resp.status_code == 200
+            assert len(img_resp.content) > 0
+
+    # When data/demo_samples/ is absent, return empty list cleanly
+    monkeypatch.setenv("DEMO_SAMPLES_DIR", str(tmp_path / "missing_demo_samples"))
+    empty_resp = client.get("/api/demo/samples")
+    assert empty_resp.status_code == 200
+    assert empty_resp.json() == []
+
+
+def test_simulate_tamper_and_restore_roundtrip(api_context) -> None:
+    client: TestClient = api_context["client"]
+    uploads_dir: Path = api_context["uploads_dir"]
+
+    assert (
+        client.post(
+            "/api/shipments",
+            json={"shipment_id": "SHIP-TAMPER-DEMO", "supplier_name": "Demo Supplier"},
+        ).status_code
+        == 201
+    )
+
+    png_bytes = _make_test_pcb_png_bytes(seed=105)
+    insp_resp = client.post(
+        "/api/inspections",
+        data={"shipment_id": "SHIP-TAMPER-DEMO", "product_id": "PCB-001"},
+        files={"file": ("demo_board.png", png_bytes, "image/png")},
+    )
+    assert insp_resp.status_code == 201
+    insp = insp_resp.json()
+    insp_id = insp["inspection_id"]
+    assert insp["has_tamper_backup"] is False
+
+    # Initial verification is VERIFIED
+    v1 = client.get(f"/api/inspections/{insp_id}/verify")
+    assert v1.status_code == 200
+    assert v1.json()["verdict"] == "VERIFIED"
+
+    # Simulate 1-byte tamper -> creates .orig.bak once and flips 1 byte
+    tamper_resp = client.post(f"/api/inspections/{insp_id}/simulate-tamper")
+    assert tamper_resp.status_code == 200
+    t_data = tamper_resp.json()
+    assert t_data["tamper_active"] is True
+    assert t_data["backup_exists"] is True
+
+    img_file = uploads_dir / "images" / Path(insp["image_path"]).name
+    bak_file = img_file.with_name(f"{img_file.name}.orig.bak")
+    assert bak_file.exists()
+    assert bak_file.read_bytes() == png_bytes
+    assert img_file.read_bytes() != png_bytes
+
+    # Re-calling simulate-tamper remains tampered (idempotent tamper state)
+    tamper_resp2 = client.post(f"/api/inspections/{insp_id}/simulate-tamper")
+    assert tamper_resp2.status_code == 200
+    assert img_file.read_bytes() != png_bytes
+
+    # Verification catches TAMPERED
+    v2 = client.get(f"/api/inspections/{insp_id}/verify")
+    assert v2.status_code == 200
+    assert v2.json()["verdict"] == "TAMPERED"
+    assert v2.json()["verified"] is False
+    assert v2.json()["db_hash_matches"] is False
+
+    # Inspection detail reflects active tamper backup
+    detail_tampered = client.get(f"/api/inspections/{insp_id}")
+    assert detail_tampered.status_code == 200
+    assert detail_tampered.json()["has_tamper_backup"] is True
+
+    # Restore evidence -> exact original bytes restored and .orig.bak cleaned up
+    restore_resp = client.post(f"/api/inspections/{insp_id}/restore-evidence")
+    assert restore_resp.status_code == 200
+    r_data = restore_resp.json()
+    assert r_data["tamper_active"] is False
+    assert r_data["backup_exists"] is False
+    assert not bak_file.exists()
+    assert img_file.read_bytes() == png_bytes
+
+    # Verification returns VERIFIED again
+    v3 = client.get(f"/api/inspections/{insp_id}/verify")
+    assert v3.status_code == 200
+    assert v3.json()["verdict"] == "VERIFIED"
+    assert v3.json()["verified"] is True
+    assert v3.json()["db_hash_matches"] is True

@@ -68,6 +68,10 @@ export function createShipment(payload) {
   });
 }
 
+export function fetchDemoSamples() {
+  return requestJson("/api/demo/samples");
+}
+
 export function runInspection({ shipmentId, productId, file }) {
   const formData = new FormData();
   formData.append("shipment_id", shipmentId);
@@ -103,6 +107,18 @@ export function submitDecision(inspectionId, payload) {
 
 export function verifyInspection(inspectionId) {
   return requestJson(`/api/inspections/${encodeURIComponent(inspectionId)}/verify`);
+}
+
+export function simulateTamper(inspectionId) {
+  return requestJson(`/api/inspections/${encodeURIComponent(inspectionId)}/simulate-tamper`, {
+    method: "POST",
+  });
+}
+
+export function restoreEvidence(inspectionId) {
+  return requestJson(`/api/inspections/${encodeURIComponent(inspectionId)}/restore-evidence`, {
+    method: "POST",
+  });
 }
 
 export function fetchEvaluationAnalytics() {

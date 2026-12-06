@@ -28,6 +28,7 @@ from src.backend.models import (
     seed_initial_data,
 )
 from src.backend.schemas import (
+    DemoSampleOut,
     HealthOut,
     HumanDecisionCreate,
     InspectionOut,
@@ -35,6 +36,7 @@ from src.backend.schemas import (
     ProductOut,
     ShipmentCreate,
     ShipmentOut,
+    TamperDemoOut,
     VerifyInspectionOut,
 )
 from src.blockchain.client import (
@@ -55,6 +57,19 @@ from src.models.onnx_inference import (
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
 EVAL_DIR = PROJECT_ROOT / "artifacts" / "evaluation"
 FIGURES_DIR = PROJECT_ROOT / "artifacts" / "figures"
+DEMO_SAMPLES_DIR = PROJECT_ROOT / "data" / "demo_samples"
+SUBSET_TO_PRODUCT_ID = {
+    "pcb1": "PCB-001",
+    "pcb2": "PCB-002",
+    "pcb3": "PCB-003",
+    "pcb4": "PCB-004",
+}
+
+
+def get_demo_samples_dir() -> Path:
+    """Resolve held-out VisA demo samples directory (supports overriding via environment)."""
+    env_dir = os.getenv("DEMO_SAMPLES_DIR")
+    return Path(env_dir) if env_dir else DEMO_SAMPLES_DIR
 
 
 def get_uploads_dir() -> Path:
@@ -99,6 +114,8 @@ def _serialize_inspection(insp: Inspection) -> InspectionOut:
     product = insp.product
     bc_records = list(insp.blockchain_records or [])
     latest_bc_status = bc_records[-1].status if bc_records else None
+    img_file = _resolve_stored_path(insp.image_path)
+    has_tamper_backup = img_file.with_name(f"{img_file.name}.orig.bak").exists()
     return InspectionOut(
         inspection_id=insp.inspection_id,
         shipment_id=insp.shipment_id,
@@ -121,6 +138,7 @@ def _serialize_inspection(insp: Inspection) -> InspectionOut:
         t_opt=product.t_opt if product else None,
         t_pix=product.t_pix if product else None,
         blockchain_status=latest_bc_status,
+        has_tamper_backup=has_tamper_backup,
         human_decision=insp.human_decision,
         blockchain_records=bc_records,
     )
@@ -235,6 +253,14 @@ def create_app() -> FastAPI:
         StaticFiles(directory=str(FIGURES_DIR)),
         name="static_figures",
     )
+
+    demo_samples_dir = get_demo_samples_dir()
+    if demo_samples_dir.exists():
+        application.mount(
+            "/static/demo_samples",
+            StaticFiles(directory=str(demo_samples_dir)),
+            name="static_demo_samples",
+        )
 
     @application.get("/api/health", response_model=HealthOut, tags=["System"])
     def health_check(
@@ -709,6 +735,121 @@ def create_app() -> FastAPI:
             contract_address=bc_check["contract_address"],
             on_chain_record=on_chain_record,
             details=details,
+        )
+
+    @application.get("/api/demo/samples", response_model=list[DemoSampleOut], tags=["Demo"])
+    def list_demo_samples() -> list[DemoSampleOut]:
+        """List held-out unseen VisA test PCB images stored in data/demo_samples/{pcb1..pcb4}/."""
+        samples_dir = get_demo_samples_dir()
+        if not samples_dir.exists():
+            return []
+
+        samples: list[DemoSampleOut] = []
+        for subset in ("pcb1", "pcb2", "pcb3", "pcb4"):
+            subset_dir = samples_dir / subset
+            if not subset_dir.is_dir():
+                continue
+            product_id = SUBSET_TO_PRODUCT_ID[subset]
+            image_files = [
+                p
+                for p in subset_dir.iterdir()
+                if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in ALLOWED_IMAGE_EXTENSIONS
+            ]
+            image_files.sort(
+                key=lambda p: (0 if p.stem.lower().startswith("normal") else 1, p.name.lower())
+            )
+            for img_path in image_files:
+                label = "Normal" if img_path.stem.lower().startswith("normal") else "Anomalous"
+                samples.append(
+                    DemoSampleOut(
+                        product_id=product_id,
+                        subset=subset,
+                        label=label,
+                        filename=img_path.name,
+                        preview_url=f"/static/demo_samples/{subset}/{img_path.name}",
+                    )
+                )
+        return samples
+
+    @application.post(
+        "/api/inspections/{inspection_id}/simulate-tamper",
+        response_model=TamperDemoOut,
+        tags=["Provenance"],
+    )
+    def simulate_inspection_tamper(
+        inspection_id: str, db: Session = Depends(get_db)
+    ) -> TamperDemoOut:
+        """
+        Safely back up the original image to a sibling `.orig.bak` file (once)
+        and flip a single byte so `/verify` catches a live cryptographic hash mismatch.
+        """
+        insp = _load_inspection_or_404(db, inspection_id)
+        img_file = _resolve_stored_path(insp.image_path)
+        if not img_file.exists():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Stored image file not found on disk: {insp.image_path}",
+            )
+
+        bak_file = img_file.with_name(f"{img_file.name}.orig.bak")
+        if not bak_file.exists():
+            orig_bytes = img_file.read_bytes()
+            bak_file.write_bytes(orig_bytes)
+        else:
+            orig_bytes = bak_file.read_bytes()
+
+        if not orig_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Stored image file is empty; cannot simulate tamper",
+            )
+
+        tampered = bytearray(orig_bytes)
+        tampered[-1] ^= 0x01
+        img_file.write_bytes(bytes(tampered))
+
+        return TamperDemoOut(
+            inspection_id=inspection_id,
+            tamper_active=True,
+            backup_exists=True,
+            message="Backed up original image to .orig.bak and flipped 1 byte for tamper demonstration.",
+        )
+
+    @application.post(
+        "/api/inspections/{inspection_id}/restore-evidence",
+        response_model=TamperDemoOut,
+        tags=["Provenance"],
+    )
+    def restore_inspection_evidence(
+        inspection_id: str, db: Session = Depends(get_db)
+    ) -> TamperDemoOut:
+        """Restore the exact original image bytes from `.orig.bak` so `/verify` returns VERIFIED."""
+        insp = _load_inspection_or_404(db, inspection_id)
+        img_file = _resolve_stored_path(insp.image_path)
+        bak_file = img_file.with_name(f"{img_file.name}.orig.bak")
+
+        if not bak_file.exists():
+            if not img_file.exists():
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Neither stored image nor .orig.bak backup exists for '{inspection_id}'",
+                )
+            return TamperDemoOut(
+                inspection_id=inspection_id,
+                tamper_active=False,
+                backup_exists=False,
+                message="No .orig.bak backup present; evidence file is already unmodified.",
+            )
+
+        orig_bytes = bak_file.read_bytes()
+        img_file.write_bytes(orig_bytes)
+        bak_file.unlink(missing_ok=True)
+
+        return TamperDemoOut(
+            inspection_id=inspection_id,
+            tamper_active=False,
+            backup_exists=False,
+            message="Restored exact original evidence bytes from .orig.bak.",
         )
 
     @application.get("/api/analytics/evaluation", tags=["Analytics"])

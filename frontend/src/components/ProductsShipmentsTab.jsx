@@ -149,16 +149,16 @@ export default function ProductsShipmentsTab({
                   <td className="px-3 py-2.5 text-slate-800">{p.name}</td>
                   <td className="px-3 py-2.5 font-mono uppercase text-slate-700">{p.pcb_subset}</td>
                   <td className="px-3 py-2.5 font-mono text-slate-700">{p.active_model_version}</td>
-                  <td className="px-3 py-2.5 text-right font-mono text-emerald-700">
+                  <td className="px-3 py-2.5 text-right font-mono tabular-nums text-emerald-700">
                     {Number.isFinite(Number(p.t_low)) ? Number(p.t_low).toFixed(6) : "—"}
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono text-rose-700">
+                  <td className="px-3 py-2.5 text-right font-mono tabular-nums text-rose-700">
                     {Number.isFinite(Number(p.t_high)) ? Number(p.t_high).toFixed(6) : "—"}
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono text-slate-700">
+                  <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-700">
                     {Number.isFinite(Number(p.t_opt)) ? Number(p.t_opt).toFixed(6) : "—"}
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono text-slate-700">
+                  <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-700">
                     {Number.isFinite(Number(p.t_pix)) ? Number(p.t_pix).toFixed(6) : "—"}
                   </td>
                   <td className="px-3 py-2.5">

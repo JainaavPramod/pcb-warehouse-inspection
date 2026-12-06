@@ -189,8 +189,24 @@ class InspectionOut(BaseModel):
     t_opt: float | None = None
     t_pix: float | None = None
     blockchain_status: str | None = None
+    has_tamper_backup: bool = False
     human_decision: HumanDecisionOut | None = None
     blockchain_records: list[BlockchainRecordOut] = Field(default_factory=list)
+
+
+class DemoSampleOut(BaseModel):
+    product_id: str
+    subset: str
+    label: Literal["Normal", "Anomalous"]
+    filename: str
+    preview_url: str
+
+
+class TamperDemoOut(BaseModel):
+    inspection_id: str
+    tamper_active: bool
+    backup_exists: bool
+    message: str
 
 
 class VerifyInspectionOut(BaseModel):

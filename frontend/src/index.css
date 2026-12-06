@@ -1,6 +1,16 @@
 @import "tailwindcss";
 
 @layer base {
+  :root {
+    --qc-obsidian: #090e1a;
+    --qc-slate: #0f172a;
+    --qc-ice: #38bdf8;
+    --qc-ice-deep: #0284c7;
+    --qc-surface: #ffffff;
+    --qc-canvas: #f1f5f9;
+    --qc-border: #dbe3ee;
+  }
+
   :focus-visible {
     outline: 2px solid #0284c7;
     outline-offset: 2px;
@@ -11,10 +21,53 @@
   }
 
   dialog::backdrop {
-    background: rgba(15, 23, 42, 0.55);
-    backdrop-filter: blur(2px);
+    background: rgba(9, 14, 26, 0.72);
+    backdrop-filter: blur(4px);
     overflow: hidden;
     overscroll-behavior: contain;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.qc-header-grid {
+  background-color: #090e1a;
+  background-image:
+    radial-gradient(circle at 15% 50%, rgba(56, 189, 248, 0.08), transparent 45%),
+    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: auto, 24px 24px, 24px 24px;
+}
+
+.qc-checker-dark {
+  background-color: #0b1120;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.07) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+@keyframes statusPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+}
+
+.status-dot-pulse {
+  animation: statusPulse 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-dot-pulse {
+    animation: none;
   }
 }
 
@@ -24,4 +77,32 @@
 
 .tab-scroller::-webkit-scrollbar {
   display: none;
+}
+
+/* Precision range slider */
+input[type="range"].qc-slider {
+  accent-color: #0284c7;
+}
+
+/* Print stylesheet for QA Provenance Certificate */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-sheet {
+    display: block !important;
+  }
 }

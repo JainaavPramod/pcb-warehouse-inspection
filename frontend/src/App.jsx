@@ -11,6 +11,7 @@ import {
   fetchProducts,
   fetchShipments,
 } from "./api";
+import ArchitectureModal from "./components/ArchitectureModal";
 import EvaluationAnalyticsTab from "./components/EvaluationAnalyticsTab";
 import HistoryAuditTab from "./components/HistoryAuditTab";
 import LiveInspectionTab from "./components/LiveInspectionTab";
@@ -26,6 +27,7 @@ const TABS = [
 
 export default function App() {
   const [activeTab, setActiveTab] = useState("inspect");
+  const [archOpen, setArchOpen] = useState(false);
   const tabRefs = useRef([]);
 
   const [health, setHealth] = useState(null);
@@ -94,7 +96,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen bg-slate-100 text-slate-900">
       <StatusHeader
         health={health}
         healthError={healthError}
@@ -103,10 +105,11 @@ export default function App() {
           refreshHealth();
           refreshCoreData();
         }}
+        onOpenArchitecture={() => setArchOpen(true)}
       />
 
-      <div className="border-b border-slate-200 bg-white">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
+      <div className="no-print border-b border-slate-200 bg-white/95 shadow-2xs">
+        <div className="mx-auto max-w-[90rem] px-4 sm:px-6">
           <div
             role="tablist"
             aria-label="Warehouse inspection dashboard sections"
@@ -115,6 +118,12 @@ export default function App() {
             {TABS.map((tab, idx) => {
               const Icon = tab.icon;
               const selected = activeTab === tab.id;
+              const badge =
+                tab.id === "history" && inspections.length > 0
+                  ? inspections.length
+                  : tab.id === "catalog" && products.length > 0
+                    ? products.length
+                    : null;
               return (
                 <button
                   key={tab.id}
@@ -130,12 +139,23 @@ export default function App() {
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
                   className={`relative flex flex-none items-center gap-2 px-4 py-3 text-sm font-semibold whitespace-nowrap transition ${
                     selected
-                      ? "text-sky-700 after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-sky-700"
+                      ? "text-sky-700 after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-sky-600"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{tab.label}</span>
+                  {badge != null && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                        selected
+                          ? "bg-sky-100 text-sky-800"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {badge}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -143,7 +163,7 @@ export default function App() {
         </div>
       </div>
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-[90rem] px-4 py-6 sm:px-6 print:max-w-none print:p-0">
         <div
           role="tabpanel"
           aria-labelledby="tab-inspect"
@@ -204,6 +224,8 @@ export default function App() {
           {activeTab === "analytics" && <EvaluationAnalyticsTab />}
         </div>
       </main>
+
+      <ArchitectureModal open={archOpen} onClose={() => setArchOpen(false)} />
     </div>
   );
 }
