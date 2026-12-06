@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import math
 from typing import Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
@@ -29,6 +30,14 @@ class ProductCreate(BaseModel):
     t_pix: float | None = Field(default=None, ge=0.0)
     status: str = Field(default="ACTIVE", max_length=32)
 
+    @field_validator("product_id", "name")
+    @classmethod
+    def require_non_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be blank")
+        return cleaned
+
     @field_validator("pcb_subset")
     @classmethod
     def validate_subset(cls, value: str) -> str:
@@ -36,6 +45,19 @@ class ProductCreate(BaseModel):
         if cleaned not in VALID_SUBSETS:
             raise ValueError(f"pcb_subset must be one of {sorted(VALID_SUBSETS)}")
         return cleaned
+
+    @field_validator("t_low", "t_high", "t_opt", "t_pix")
+    @classmethod
+    def require_finite_threshold(cls, value: float | None) -> float | None:
+        if value is not None and not math.isfinite(value):
+            raise ValueError("Threshold must be a finite number")
+        return value
+
+    @field_validator("status")
+    @classmethod
+    def normalize_status(cls, value: str) -> str:
+        cleaned = value.strip().upper()
+        return cleaned or "ACTIVE"
 
 
 class ProductOut(BaseModel):
@@ -59,6 +81,22 @@ class ShipmentCreate(BaseModel):
     supplier_name: str = Field(..., min_length=1, max_length=255)
     received_at: datetime | None = None
     notes: str = Field(default="")
+
+    @field_validator("shipment_id")
+    @classmethod
+    def normalize_shipment_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @field_validator("supplier_name")
+    @classmethod
+    def require_supplier_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("supplier_name cannot be blank")
+        return cleaned
 
 
 class ShipmentOut(BaseModel):

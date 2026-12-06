@@ -44,6 +44,7 @@ from src.blockchain.client import (
     compute_decision_hash,
     compute_evidence_hash_components,
 )
+from src.evaluation.compile_metrics_pack import enrich_model_comparison_rows
 from src.models.onnx_inference import (
     RECOMMENDATION_ACCEPT,
     EfficientADOnnxService,
@@ -425,15 +426,19 @@ def create_app() -> FastAPI:
         image_abs_path = runtime_uploads / "images" / f"{inspection_id}{ext}"
         image_abs_path.write_bytes(raw_image_bytes)
 
-        inf_result = inference_svc.run_inference(
-            raw_image_bytes=raw_image_bytes,
-            pcb_subset=product.pcb_subset,
-            inspection_id=inspection_id,
-            t_low=product.t_low,
-            t_high=product.t_high,
-            t_pix=product.t_pix,
-            heatmaps_dir=runtime_uploads / "heatmaps",
-        )
+        try:
+            inf_result = inference_svc.run_inference(
+                raw_image_bytes=raw_image_bytes,
+                pcb_subset=product.pcb_subset,
+                inspection_id=inspection_id,
+                t_low=product.t_low,
+                t_high=product.t_high,
+                t_pix=product.t_pix,
+                heatmaps_dir=runtime_uploads / "heatmaps",
+            )
+        except Exception:
+            image_abs_path.unlink(missing_ok=True)
+            raise
 
         metadata = build_evidence_metadata(
             inspection_id=inspection_id,
@@ -708,22 +713,74 @@ def create_app() -> FastAPI:
 
     @application.get("/api/analytics/evaluation", tags=["Analytics"])
     def get_evaluation_analytics(db: Session = Depends(get_db)) -> dict[str, Any]:
+        complete_summary_path = EVAL_DIR / "complete_evaluation_summary.json"
         thresholds_path = EVAL_DIR / "calibrated_thresholds.json"
         audit_path = EVAL_DIR / "visa_pcb_audit_summary.json"
 
+        complete_summary = (
+            _sanitize_json_numbers(
+                json.loads(complete_summary_path.read_text(encoding="utf-8"))
+            )
+            if complete_summary_path.exists()
+            else None
+        )
+
         thresholds_data = (
-            _sanitize_json_numbers(json.loads(thresholds_path.read_text(encoding="utf-8")))
-            if thresholds_path.exists()
-            else {}
+            complete_summary.get("calibrated_thresholds", {})
+            if complete_summary and complete_summary.get("calibrated_thresholds")
+            else (
+                _sanitize_json_numbers(json.loads(thresholds_path.read_text(encoding="utf-8")))
+                if thresholds_path.exists()
+                else {}
+            )
         )
         audit_data = (
-            _sanitize_json_numbers(json.loads(audit_path.read_text(encoding="utf-8")))
-            if audit_path.exists()
+            complete_summary.get("dataset_audit", [])
+            if complete_summary and complete_summary.get("dataset_audit")
+            else (
+                _sanitize_json_numbers(json.loads(audit_path.read_text(encoding="utf-8")))
+                if audit_path.exists()
+                else []
+            )
+        )
+
+        if complete_summary and complete_summary.get("model_comparison"):
+            model_comparison = complete_summary["model_comparison"]
+        else:
+            raw_comparison = _read_csv_records(EVAL_DIR / "model_comparison_metrics.csv")
+            model_comparison = enrich_model_comparison_rows(raw_comparison) if raw_comparison else []
+
+        macro_summary = (
+            complete_summary.get("macro_summary", {})
+            if complete_summary and complete_summary.get("macro_summary")
+            else {
+                row["model"]: row
+                for row in model_comparison
+                if row.get("subset") == "overall_macro"
+            }
+        )
+
+        risk_coverage = (
+            complete_summary.get("risk_coverage", [])
+            if complete_summary and complete_summary.get("risk_coverage")
+            else _read_csv_records(EVAL_DIR / "risk_coverage_results.csv")
+        )
+        risk_coverage_summary = (
+            complete_summary.get("risk_coverage_summary", [])
+            if complete_summary
             else []
         )
-        model_comparison = _read_csv_records(EVAL_DIR / "model_comparison_metrics.csv")
-        risk_coverage = _read_csv_records(EVAL_DIR / "risk_coverage_results.csv")
         training_losses = _read_csv_records(EVAL_DIR / "efficientad_training_losses.csv")
+        training_loss_summary = (
+            complete_summary.get("training_loss_summary", [])
+            if complete_summary
+            else []
+        )
+        dataset_splits = (
+            complete_summary.get("dataset_splits", [])
+            if complete_summary
+            else []
+        )
 
         registered_models = [
             {
@@ -731,21 +788,27 @@ def create_app() -> FastAPI:
                 "architecture": mv.architecture,
                 "pcb_subset": mv.pcb_subset,
                 "checkpoint_path": mv.checkpoint_path,
-                "metrics": mv.metrics_json,
+                "metrics": _sanitize_json_numbers(mv.metrics_json),
             }
             for mv in db.scalars(
                 select(models.ModelVersion).order_by(models.ModelVersion.model_version)
             ).all()
         ]
 
-        return {
-            "model_comparison": model_comparison,
-            "calibrated_thresholds": thresholds_data,
-            "risk_coverage": risk_coverage,
-            "training_losses": training_losses,
-            "dataset_audit": audit_data,
-            "registered_model_versions": registered_models,
-        }
+        return _sanitize_json_numbers(
+            {
+                "model_comparison": model_comparison,
+                "macro_summary": macro_summary,
+                "calibrated_thresholds": thresholds_data,
+                "risk_coverage": risk_coverage,
+                "risk_coverage_summary": risk_coverage_summary,
+                "training_losses": training_losses,
+                "training_loss_summary": training_loss_summary,
+                "dataset_splits": dataset_splits,
+                "dataset_audit": audit_data,
+                "registered_model_versions": registered_models,
+            }
+        )
 
     @application.get("/api/analytics/figures", tags=["Analytics"])
     def list_analytics_figures() -> dict[str, Any]:

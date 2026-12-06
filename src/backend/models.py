@@ -222,6 +222,19 @@ def seed_initial_data(
                 continue
 
             metrics_payload = {k: _parse_csv_value(v) for k, v in raw_row.items()}
+            if all(metrics_payload.get(k) is not None for k in ("tn", "fp", "fn", "tp")):
+                from src.evaluation.compile_metrics_pack import compute_confusion_derived_metrics
+
+                derived = compute_confusion_derived_metrics(
+                    int(metrics_payload["tn"]),
+                    int(metrics_payload["fp"]),
+                    int(metrics_payload["fn"]),
+                    int(metrics_payload["tp"]),
+                )
+                metrics_payload["accuracy"] = derived["accuracy"]
+                metrics_payload["specificity"] = derived["specificity"]
+                metrics_payload["balanced_accuracy"] = derived["balanced_accuracy"]
+                metrics_payload["mcc"] = derived["mcc"]
             ckpt_rel = f"exported_models/{arch_slug}/{subset}/exported/model.onnx"
             db.add(
                 ModelVersion(

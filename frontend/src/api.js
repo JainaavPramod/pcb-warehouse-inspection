@@ -8,18 +8,33 @@ export function resolveAssetUrl(path) {
 
 async function requestJson(path, options = {}) {
   const response = await fetch(`${API_BASE_URL}${path}`, options);
+  if (response.status === 204) {
+    return null;
+  }
   const contentType = response.headers.get("content-type") || "";
   const body = contentType.includes("application/json")
     ? await response.json()
     : await response.text();
 
   if (!response.ok) {
-    const detail =
-      typeof body === "object" && body !== null && body.detail
-        ? typeof body.detail === "string"
-          ? body.detail
-          : JSON.stringify(body.detail)
-        : String(body || `HTTP ${response.status}`);
+    let detail = `HTTP ${response.status}`;
+    if (typeof body === "object" && body !== null && body.detail) {
+      if (typeof body.detail === "string") {
+        detail = body.detail;
+      } else if (Array.isArray(body.detail)) {
+        detail = body.detail
+          .map((item) => {
+            if (typeof item === "string") return item;
+            const loc = Array.isArray(item.loc) ? item.loc.slice(1).join(".") : "";
+            return loc ? `${loc}: ${item.msg}` : item.msg || JSON.stringify(item);
+          })
+          .join("; ");
+      } else {
+        detail = JSON.stringify(body.detail);
+      }
+    } else if (body) {
+      detail = String(body);
+    }
     throw new Error(detail);
   }
   return body;

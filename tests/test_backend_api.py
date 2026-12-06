@@ -453,12 +453,25 @@ def test_analytics_evaluation_endpoint(api_context) -> None:
     client: TestClient = api_context["client"]
     resp = client.get("/api/analytics/evaluation")
     assert resp.status_code == 200
-    payload = resp.json()
+    assert "NaN" not in resp.text
+    assert "Infinity" not in resp.text
+    payload = json.loads(resp.text, parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
 
     assert len(payload["model_comparison"]) == 10
+    for row in payload["model_comparison"]:
+        for key in ("accuracy", "specificity", "balanced_accuracy", "mcc", "pixel_iou"):
+            assert key in row and row[key] is not None
+    assert set(payload["macro_summary"].keys()) == {"EfficientAD", "PatchCore"}
+    assert payload["macro_summary"]["EfficientAD"]["accuracy"] == pytest.approx(0.8860, abs=1e-4)
+    assert payload["macro_summary"]["EfficientAD"]["specificity"] == pytest.approx(0.8758, abs=1e-4)
+    assert payload["macro_summary"]["EfficientAD"]["balanced_accuracy"] == pytest.approx(0.8861, abs=1e-4)
+    assert payload["macro_summary"]["EfficientAD"]["mcc"] == pytest.approx(0.7730, abs=1e-4)
+
     assert set(payload["calibrated_thresholds"].keys()) == {"efficientad", "patchcore"}
     assert len(payload["risk_coverage"]) > 0
+    assert len(payload["risk_coverage_summary"]) > 0
     assert len(payload["training_losses"]) == 80
+    assert len(payload["training_loss_summary"]) == 4
     assert len(payload["registered_model_versions"]) == 8
 
     fig_resp = client.get("/api/analytics/figures")
@@ -470,3 +483,31 @@ def test_analytics_evaluation_endpoint(api_context) -> None:
     static_fig = client.get("/static/figures/model_comparison_metrics.png")
     assert static_fig.status_code == 200
     assert static_fig.headers["content-type"] == "image/png"
+
+
+def test_input_validation_rejects_blank_fields_and_inverted_thresholds(api_context) -> None:
+    client: TestClient = api_context["client"]
+
+    blank_prod = client.post(
+        "/api/products",
+        json={"product_id": "   ", "name": "Valid Name", "pcb_subset": "pcb1"},
+    )
+    assert blank_prod.status_code == 422
+
+    inverted = client.post(
+        "/api/products",
+        json={
+            "product_id": "PCB-INV",
+            "name": "Inverted Thresholds",
+            "pcb_subset": "pcb1",
+            "t_low": 0.6,
+            "t_high": 0.4,
+        },
+    )
+    assert inverted.status_code == 422
+
+    blank_ship = client.post(
+        "/api/shipments",
+        json={"supplier_name": "   ", "notes": "Blank supplier"},
+    )
+    assert blank_ship.status_code == 422

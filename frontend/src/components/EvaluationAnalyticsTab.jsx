@@ -24,6 +24,21 @@ import {
   resolveAssetUrl,
 } from "../api";
 
+function toFiniteNum(val, digits = 4) {
+  if (val === null || val === undefined || val === "") return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? Number(n.toFixed(digits)) : null;
+}
+
+function fmtMetric(val, digits = 4) {
+  if (val === null || val === undefined || val === "") return "—";
+  const n = Number(val);
+  return Number.isFinite(n) ? n.toFixed(digits) : "—";
+}
+
+const SUBSET_ORDER = { pcb1: 0, pcb2: 1, pcb3: 2, pcb4: 3, overall_macro: 4 };
+const MODEL_ORDER = { EfficientAD: 0, PatchCore: 1 };
+
 export default function EvaluationAnalyticsTab() {
   const uid = useId();
   const lightboxRef = useRef(null);
@@ -64,25 +79,39 @@ export default function EvaluationAnalyticsTab() {
     };
   }, []);
 
+  const orderedComparisonRows = useMemo(() => {
+    const rows = evalData?.model_comparison || [];
+    return [...rows].sort((a, b) => {
+      const ma = MODEL_ORDER[a.model] ?? 99;
+      const mb = MODEL_ORDER[b.model] ?? 99;
+      if (ma !== mb) return ma - mb;
+      return (SUBSET_ORDER[a.subset] ?? 99) - (SUBSET_ORDER[b.subset] ?? 99);
+    });
+  }, [evalData]);
+
   const macroRows = useMemo(() => {
     const rows = evalData?.model_comparison || [];
     return {
-      efficientad: rows.find((r) => r.model === "EfficientAD" && r.subset === "overall_macro"),
-      patchcore: rows.find((r) => r.model === "PatchCore" && r.subset === "overall_macro"),
+      efficientad:
+        evalData?.macro_summary?.EfficientAD ||
+        rows.find((r) => r.model === "EfficientAD" && r.subset === "overall_macro"),
+      patchcore:
+        evalData?.macro_summary?.PatchCore ||
+        rows.find((r) => r.model === "PatchCore" && r.subset === "overall_macro"),
     };
   }, [evalData]);
 
   const lossSeries = useMemo(() => {
     const rows = evalData?.training_losses || [];
     return rows
-      .filter((r) => r.subset === lossSubset)
+      .filter((r) => r.subset === lossSubset && Number.isFinite(Number(r.epoch)))
       .sort((a, b) => Number(a.epoch) - Number(b.epoch))
       .map((r) => ({
         epoch: Number(r.epoch),
-        train_loss: Number(r.train_loss?.toFixed(4) ?? 0),
-        train_st: Number(r.train_st?.toFixed(4) ?? 0),
-        train_ae: Number(r.train_ae?.toFixed(4) ?? 0),
-        train_stae: Number(r.train_stae?.toFixed(4) ?? 0),
+        train_loss: toFiniteNum(r.train_loss, 4),
+        train_st: toFiniteNum(r.train_st, 4),
+        train_ae: toFiniteNum(r.train_ae, 4),
+        train_stae: toFiniteNum(r.train_stae, 4),
       }));
   }, [evalData, lossSubset]);
 
@@ -90,20 +119,27 @@ export default function EvaluationAnalyticsTab() {
     const rows = (evalData?.risk_coverage || []).filter((r) => r.subset === rcSubset);
     const byCov = new Map();
     for (const row of rows) {
-      const covPct = Math.round(Number(row.target_coverage) * 100);
+      const covNum = Number(row.target_coverage);
+      if (!Number.isFinite(covNum)) continue;
+      const covPct = Math.round(covNum * 100);
       if (!byCov.has(covPct)) {
         byCov.set(covPct, { targetPct: `${covPct}%`, coverageNum: covPct });
       }
       const entry = byCov.get(covPct);
       const prefix = row.model === "EfficientAD" ? "ead" : "pc";
+      const pctOrNull = (v) => {
+        if (v === null || v === undefined || v === "") return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? Number((n * 100).toFixed(2)) : null;
+      };
       if (rcMetric === "far") {
-        entry[`${prefix}_direct`] = Number((Number(row.direct_ai_far) * 100).toFixed(2));
-        entry[`${prefix}_h100`] = Number((Number(row.triage_human100_far) * 100).toFixed(2));
-        entry[`${prefix}_h95`] = Number((Number(row.triage_human95_far_mean) * 100).toFixed(2));
+        entry[`${prefix}_direct`] = pctOrNull(row.direct_ai_far);
+        entry[`${prefix}_h100`] = pctOrNull(row.triage_human100_far);
+        entry[`${prefix}_h95`] = pctOrNull(row.triage_human95_far_mean);
       } else {
-        entry[`${prefix}_direct`] = Number((Number(row.direct_ai_frr) * 100).toFixed(2));
-        entry[`${prefix}_h100`] = Number((Number(row.triage_human100_frr) * 100).toFixed(2));
-        entry[`${prefix}_h95`] = Number((Number(row.triage_human95_frr_mean) * 100).toFixed(2));
+        entry[`${prefix}_direct`] = pctOrNull(row.direct_ai_frr);
+        entry[`${prefix}_h100`] = pctOrNull(row.triage_human100_frr);
+        entry[`${prefix}_h95`] = pctOrNull(row.triage_human95_frr_mean);
       }
     }
     return Array.from(byCov.values()).sort((a, b) => a.coverageNum - b.coverageNum);
@@ -117,6 +153,20 @@ export default function EvaluationAnalyticsTab() {
   function openLightbox(fig) {
     setLightboxFig(fig);
     lightboxRef.current?.showModal();
+  }
+
+  function handleLightboxBackdropClick(e) {
+    const dialog = lightboxRef.current;
+    if (!dialog || e.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    const inside =
+      rect.top <= e.clientY &&
+      e.clientY <= rect.top + rect.height &&
+      rect.left <= e.clientX &&
+      e.clientX <= rect.left + rect.width;
+    if (!inside) {
+      dialog.close();
+    }
   }
 
   if (loading) {
@@ -137,21 +187,42 @@ export default function EvaluationAnalyticsTab() {
 
   const ead = macroRows.efficientad;
   const pc = macroRows.patchcore;
+  const speedup =
+    ead?.avg_inference_ms && pc?.avg_inference_ms
+      ? (pc.avg_inference_ms / ead.avg_inference_ms).toFixed(2)
+      : null;
+  const sizeRatio =
+    ead?.model_disk_mb && pc?.model_disk_mb
+      ? (pc.model_disk_mb / ead.model_disk_mb).toFixed(2)
+      : null;
 
   return (
     <div className="space-y-6">
       {/* Macro KPI Cards */}
-      <section aria-label="Macro model comparison summary" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label="Macro model comparison summary" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+            <span>Accuracy (Macro)</span>
+            <BarChart3 className="h-4 w-4 text-sky-600" aria-hidden="true" />
+          </div>
+          <div className="mt-2 font-mono text-2xl font-bold text-slate-900">
+            {fmtMetric(ead?.accuracy, 4)}
+          </div>
+          <div className="mt-1 text-xs text-slate-500">
+            BalAcc: {fmtMetric(ead?.balanced_accuracy, 4)} · MCC: {fmtMetric(ead?.mcc, 4)}
+          </div>
+        </div>
+
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
             <span>Image AUROC (Macro)</span>
             <BarChart3 className="h-4 w-4 text-sky-600" aria-hidden="true" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold text-slate-900">
-            {ead ? ead.image_auroc.toFixed(4) : "—"}
+            {fmtMetric(ead?.image_auroc, 4)}
           </div>
           <div className="mt-1 text-xs text-slate-500">
-            EfficientAD vs PatchCore ({pc ? pc.image_auroc.toFixed(4) : "—"})
+            PatchCore baseline: {fmtMetric(pc?.image_auroc, 4)}
           </div>
         </div>
 
@@ -161,10 +232,10 @@ export default function EvaluationAnalyticsTab() {
             <ImageIcon className="h-4 w-4 text-emerald-600" aria-hidden="true" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold text-slate-900">
-            {ead ? ead.pixel_auroc.toFixed(4) : "—"}
+            {fmtMetric(ead?.pixel_auroc, 4)}
           </div>
           <div className="mt-1 text-xs text-slate-500">
-            PatchCore baseline: {pc ? pc.pixel_auroc.toFixed(4) : "—"}
+            IoU: {fmtMetric(ead?.pixel_iou, 4)} · Dice: {fmtMetric(ead?.pixel_dice, 4)}
           </div>
         </div>
 
@@ -174,10 +245,10 @@ export default function EvaluationAnalyticsTab() {
             <Zap className="h-4 w-4 text-amber-600" aria-hidden="true" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold text-slate-900">
-            {ead ? `${ead.avg_inference_ms.toFixed(2)} ms` : "—"}
+            {ead?.avg_inference_ms != null ? `${fmtMetric(ead.avg_inference_ms, 2)} ms` : "—"}
           </div>
-          <div className="mt-1 text-xs text-emerald-700 font-medium">
-            2.4× faster than PatchCore ({pc ? `${pc.avg_inference_ms.toFixed(1)} ms` : "—"})
+          <div className="mt-1 text-xs font-medium text-emerald-700">
+            {speedup ? `${speedup}× faster` : "Faster"} than PatchCore ({ead && pc ? `${fmtMetric(pc.avg_inference_ms, 1)} ms` : "—"})
           </div>
         </div>
 
@@ -187,10 +258,10 @@ export default function EvaluationAnalyticsTab() {
             <HardDrive className="h-4 w-4 text-indigo-600" aria-hidden="true" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold text-slate-900">
-            {ead ? `${ead.model_disk_mb.toFixed(1)} MB` : "—"}
+            {ead?.model_disk_mb != null ? `${fmtMetric(ead.model_disk_mb, 2)} MB` : "—"}
           </div>
-          <div className="mt-1 text-xs text-emerald-700 font-medium">
-            8.9× smaller than PatchCore ({pc ? `${pc.model_disk_mb.toFixed(1)} MB` : "—"})
+          <div className="mt-1 text-xs font-medium text-emerald-700">
+            {sizeRatio ? `${sizeRatio}× smaller` : "Smaller"} than PatchCore ({pc?.model_disk_mb != null ? `${fmtMetric(pc.model_disk_mb, 1)} MB` : "—"})
           </div>
         </div>
       </section>
@@ -205,38 +276,56 @@ export default function EvaluationAnalyticsTab() {
             <caption className="sr-only">Model comparison metrics across PCB1 through PCB4</caption>
             <thead className="bg-slate-100 text-[11px] font-bold uppercase tracking-wider text-slate-600">
               <tr>
-                <th scope="col" className="border-b border-slate-200 px-3 py-2.5">Model</th>
-                <th scope="col" className="border-b border-slate-200 px-3 py-2.5">Subset</th>
-                <th scope="col" className="border-b border-slate-200 px-3 py-2.5 text-right">Img AUROC</th>
-                <th scope="col" className="border-b border-slate-200 px-3 py-2.5 text-right">F1-Score</th>
-                <th scope="col" className="border-b border-slate-200 px-3 py-2.5 text-right">Pix AUROC</th>
-                <th scope="col" className="border-b border-slate-200 px-3 py-2.5 text-right">Pix Dice</th>
-                <th scope="col" className="border-b border-slate-200 px-3 py-2.5 text-right">FAR</th>
-                <th scope="col" className="border-b border-slate-200 px-3 py-2.5 text-right">FRR</th>
-                <th scope="col" className="border-b border-slate-200 px-3 py-2.5 text-right">Latency (ms)</th>
-                <th scope="col" className="border-b border-slate-200 px-3 py-2.5 text-right">Disk (MB)</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5">Model</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5">Subset</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Acc</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Bal Acc</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Spec</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Img AUROC</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Img AP</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Prec</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Recall</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">F1</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">MCC</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Pix AUROC</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Pix Dice</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Pix IoU</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">FAR</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">FRR</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Latency (ms)</th>
+                <th scope="col" className="border-b border-slate-200 px-2.5 py-2.5 text-right">Disk (MB)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {(evalData?.model_comparison || []).map((row) => {
+              {orderedComparisonRows.map((row) => {
                 const isMacro = row.subset === "overall_macro";
                 return (
                   <tr
                     key={`${row.model}-${row.subset}`}
                     className={isMacro ? "bg-sky-50/70 font-semibold" : "hover:bg-slate-50"}
                   >
-                    <th scope="row" className="px-3 py-2 font-semibold text-slate-900">
+                    <th scope="row" className="whitespace-nowrap px-2.5 py-2 font-semibold text-slate-900">
                       {row.model}
                     </th>
-                    <td className="px-3 py-2 font-mono uppercase text-slate-700">{row.subset}</td>
-                    <td className="px-3 py-2 text-right font-mono">{row.image_auroc?.toFixed(4)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{row.f1_score?.toFixed(4)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{row.pixel_auroc?.toFixed(4)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{row.pixel_dice?.toFixed(4)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{row.far?.toFixed(4)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{row.frr?.toFixed(4)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{row.avg_inference_ms?.toFixed(2)}</td>
-                    <td className="px-3 py-2 text-right font-mono">{row.model_disk_mb?.toFixed(2)}</td>
+                    <td className="whitespace-nowrap px-2.5 py-2 font-mono uppercase text-slate-700">
+                      {isMacro ? "MACRO" : row.subset}
+                    </td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.accuracy)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.balanced_accuracy)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.specificity)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.image_auroc)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.image_ap)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.precision)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.recall)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.f1_score)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.mcc)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.pixel_auroc)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.pixel_dice)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.pixel_iou)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.far)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.frr)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.avg_inference_ms, 2)}</td>
+                    <td className="px-2.5 py-2 text-right font-mono">{fmtMetric(row.model_disk_mb, 2)}</td>
                   </tr>
                 );
               })}
@@ -277,19 +366,25 @@ export default function EvaluationAnalyticsTab() {
           </div>
 
           <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={lossSeries} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="epoch" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Line type="monotone" dataKey="train_loss" name="Total Loss" stroke="#0f172a" strokeWidth={2.2} dot={false} />
-                <Line type="monotone" dataKey="train_st" name="Student-Teacher" stroke="#2563eb" strokeWidth={1.8} dot={false} />
-                <Line type="monotone" dataKey="train_ae" name="Autoencoder" stroke="#d97706" strokeWidth={1.8} dot={false} />
-                <Line type="monotone" dataKey="train_stae" name="ST-AE Consistency" stroke="#059669" strokeWidth={1.8} dot={false} />
-              </LineChart>
-            </ResponsiveContainer>
+            {lossSeries.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                No training loss series available for {lossSubset.toUpperCase()}.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <LineChart data={lossSeries} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="epoch" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Line type="monotone" dataKey="train_loss" name="Total Loss" stroke="#0f172a" strokeWidth={2.2} dot={false} />
+                  <Line type="monotone" dataKey="train_st" name="Student-Teacher" stroke="#2563eb" strokeWidth={1.8} dot={false} />
+                  <Line type="monotone" dataKey="train_ae" name="Autoencoder" stroke="#d97706" strokeWidth={1.8} dot={false} />
+                  <Line type="monotone" dataKey="train_stae" name="ST-AE Consistency" stroke="#059669" strokeWidth={1.8} dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </section>
 
@@ -331,20 +426,26 @@ export default function EvaluationAnalyticsTab() {
           </div>
 
           <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={riskCoverageSeries} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="targetPct" tick={{ fontSize: 11 }} />
-                <YAxis unit="%" tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(val) => `${val}%`} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Line type="monotone" dataKey="ead_direct" name="EfficientAD Direct AI" stroke="#94a3b8" strokeDasharray="5 5" dot={false} />
-                <Line type="monotone" dataKey="ead_h100" name="EfficientAD Triage (100% Human)" stroke="#2563eb" strokeWidth={2.2} />
-                <Line type="monotone" dataKey="ead_h95" name="EfficientAD Triage (95% Human)" stroke="#0284c7" strokeDasharray="3 3" strokeWidth={2} />
-                <Line type="monotone" dataKey="pc_h100" name="PatchCore Triage (100% Human)" stroke="#d97706" strokeWidth={1.8} />
-                <Line type="monotone" dataKey="pc_h95" name="PatchCore Triage (95% Human)" stroke="#f59e0b" strokeDasharray="3 3" strokeWidth={1.8} />
-              </LineChart>
-            </ResponsiveContainer>
+            {riskCoverageSeries.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                No risk-coverage data available for {rcSubset}.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <LineChart data={riskCoverageSeries} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="targetPct" tick={{ fontSize: 11 }} />
+                  <YAxis unit="%" tick={{ fontSize: 11 }} />
+                  <Tooltip formatter={(val) => (val == null ? "—" : `${val}%`)} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Line type="monotone" dataKey="ead_direct" name="EfficientAD Direct AI" stroke="#94a3b8" strokeDasharray="5 5" dot={false} />
+                  <Line type="monotone" dataKey="ead_h100" name="EfficientAD Triage (100% Human)" stroke="#2563eb" strokeWidth={2.2} />
+                  <Line type="monotone" dataKey="ead_h95" name="EfficientAD Triage (95% Human)" stroke="#0284c7" strokeDasharray="3 3" strokeWidth={2} />
+                  <Line type="monotone" dataKey="pc_h100" name="PatchCore Triage (100% Human)" stroke="#d97706" strokeWidth={1.8} />
+                  <Line type="monotone" dataKey="pc_h95" name="PatchCore Triage (95% Human)" stroke="#f59e0b" strokeDasharray="3 3" strokeWidth={1.8} />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </section>
       </div>
@@ -418,15 +519,16 @@ export default function EvaluationAnalyticsTab() {
       <dialog
         ref={lightboxRef}
         closedby="any"
+        onClick={handleLightboxBackdropClick}
         aria-labelledby={`${uid}-lightbox-title`}
         className="m-auto max-h-[92vh] max-w-5xl rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl"
       >
         {lightboxFig && (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-4">
-              <h1 id={`${uid}-lightbox-title`} className="text-sm font-bold text-slate-900">
+              <h2 id={`${uid}-lightbox-title`} className="text-sm font-bold text-slate-900">
                 {lightboxFig.title}
-              </h1>
+              </h2>
               <form method="dialog">
                 <button
                   type="submit"

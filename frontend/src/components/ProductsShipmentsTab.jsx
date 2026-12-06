@@ -30,6 +30,10 @@ export default function ProductsShipmentsTab({
 
   async function handleAddShipment(e) {
     e.preventDefault();
+    if (!supplier.trim()) {
+      setShipErr("Supplier name is required.");
+      return;
+    }
     setShipSaving(true);
     setShipErr("");
     setShipMsg("");
@@ -53,6 +57,10 @@ export default function ProductsShipmentsTab({
 
   async function handleAddProduct(e) {
     e.preventDefault();
+    if (!prodId.trim() || !prodName.trim()) {
+      setProdErr("Product ID and Profile Name are required.");
+      return;
+    }
     setProdSaving(true);
     setProdErr("");
     setProdMsg("");
@@ -62,8 +70,27 @@ export default function ProductsShipmentsTab({
         name: prodName.trim(),
         pcb_subset: pcbSubset,
       };
-      if (tLow.trim() !== "") payload.t_low = Number(tLow);
-      if (tHigh.trim() !== "") payload.t_high = Number(tHigh);
+      if (tLow.trim() !== "") {
+        const parsedLow = Number(tLow);
+        if (!Number.isFinite(parsedLow) || parsedLow < 0) {
+          throw new Error("T_low must be a non-negative number.");
+        }
+        payload.t_low = parsedLow;
+      }
+      if (tHigh.trim() !== "") {
+        const parsedHigh = Number(tHigh);
+        if (!Number.isFinite(parsedHigh) || parsedHigh < 0) {
+          throw new Error("T_high must be a non-negative number.");
+        }
+        payload.t_high = parsedHigh;
+      }
+      if (
+        payload.t_low != null &&
+        payload.t_high != null &&
+        payload.t_low > payload.t_high
+      ) {
+        throw new Error("T_low must be less than or equal to T_high.");
+      }
 
       const created = await createProduct(payload);
       await onProductCreated(created);
@@ -122,10 +149,18 @@ export default function ProductsShipmentsTab({
                   <td className="px-3 py-2.5 text-slate-800">{p.name}</td>
                   <td className="px-3 py-2.5 font-mono uppercase text-slate-700">{p.pcb_subset}</td>
                   <td className="px-3 py-2.5 font-mono text-slate-700">{p.active_model_version}</td>
-                  <td className="px-3 py-2.5 text-right font-mono text-emerald-700">{p.t_low.toFixed(6)}</td>
-                  <td className="px-3 py-2.5 text-right font-mono text-rose-700">{p.t_high.toFixed(6)}</td>
-                  <td className="px-3 py-2.5 text-right font-mono text-slate-700">{p.t_opt.toFixed(6)}</td>
-                  <td className="px-3 py-2.5 text-right font-mono text-slate-700">{p.t_pix.toFixed(6)}</td>
+                  <td className="px-3 py-2.5 text-right font-mono text-emerald-700">
+                    {Number.isFinite(Number(p.t_low)) ? Number(p.t_low).toFixed(6) : "—"}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono text-rose-700">
+                    {Number.isFinite(Number(p.t_high)) ? Number(p.t_high).toFixed(6) : "—"}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono text-slate-700">
+                    {Number.isFinite(Number(p.t_opt)) ? Number(p.t_opt).toFixed(6) : "—"}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono text-slate-700">
+                    {Number.isFinite(Number(p.t_pix)) ? Number(p.t_pix).toFixed(6) : "—"}
+                  </td>
                   <td className="px-3 py-2.5">
                     <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">
                       {p.status}
@@ -275,11 +310,11 @@ export default function ProductsShipmentsTab({
                     </th>
                     <td className="px-3 py-2.5 text-slate-800">{s.supplier_name}</td>
                     <td className="px-3 py-2.5 font-mono text-slate-600">
-                      {new Date(s.received_at).toLocaleString()}
+                      {s.received_at ? new Date(s.received_at).toLocaleString() : "—"}
                     </td>
                     <td className="px-3 py-2.5 text-slate-700">{s.notes || "—"}</td>
                     <td className="px-3 py-2.5 text-right font-mono font-semibold text-slate-900">
-                      {s.inspection_count}
+                      {s.inspection_count ?? 0}
                     </td>
                   </tr>
                 ))

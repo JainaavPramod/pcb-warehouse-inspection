@@ -187,6 +187,20 @@ export default function LiveInspectionTab({
     zoomDialogRef.current?.showModal();
   }
 
+  function handleDialogBackdropClick(e) {
+    const dialog = zoomDialogRef.current;
+    if (!dialog || e.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    const inside =
+      rect.top <= e.clientY &&
+      e.clientY <= rect.top + rect.height &&
+      rect.left <= e.clientX &&
+      e.clientX <= rect.left + rect.width;
+    if (!inside) {
+      dialog.close();
+    }
+  }
+
   const stage1Record = result?.blockchain_records?.find((r) => r.stage === "INFERENCE");
   const stage2Record = result?.blockchain_records?.find((r) => r.stage === "DECISION");
 
@@ -335,25 +349,33 @@ export default function LiveInspectionTab({
                   <div>
                     <div className="text-slate-500">T_low (Accept)</div>
                     <div className="font-mono font-bold text-emerald-700">
-                      {activeProduct.t_low.toFixed(6)}
+                      {Number.isFinite(Number(activeProduct.t_low))
+                        ? Number(activeProduct.t_low).toFixed(6)
+                        : "—"}
                     </div>
                   </div>
                   <div>
                     <div className="text-slate-500">T_high (Reject)</div>
                     <div className="font-mono font-bold text-rose-700">
-                      {activeProduct.t_high.toFixed(6)}
+                      {Number.isFinite(Number(activeProduct.t_high))
+                        ? Number(activeProduct.t_high).toFixed(6)
+                        : "—"}
                     </div>
                   </div>
                   <div>
                     <div className="text-slate-500">T_opt</div>
                     <div className="font-mono font-semibold text-slate-800">
-                      {activeProduct.t_opt.toFixed(6)}
+                      {Number.isFinite(Number(activeProduct.t_opt))
+                        ? Number(activeProduct.t_opt).toFixed(6)
+                        : "—"}
                     </div>
                   </div>
                   <div>
                     <div className="text-slate-500">T_pix</div>
                     <div className="font-mono font-semibold text-slate-800">
-                      {activeProduct.t_pix.toFixed(6)}
+                      {Number.isFinite(Number(activeProduct.t_pix))
+                        ? Number(activeProduct.t_pix).toFixed(6)
+                        : "—"}
                     </div>
                   </div>
                 </div>
@@ -497,7 +519,9 @@ export default function LiveInspectionTab({
                 <div className="flex items-center gap-2 text-xs text-slate-600">
                   <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-mono font-medium">
                     <Clock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                    {result.inference_ms.toFixed(1)} ms
+                    {Number.isFinite(Number(result.inference_ms))
+                      ? `${Number(result.inference_ms).toFixed(1)} ms`
+                      : "—"}
                   </span>
                   <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono font-medium">
                     {result.model_version}
@@ -739,15 +763,16 @@ export default function LiveInspectionTab({
       <dialog
         ref={zoomDialogRef}
         closedby="any"
+        onClick={handleDialogBackdropClick}
         aria-labelledby={`${uid}-zoom-title`}
         className="m-auto max-h-[90vh] max-w-3xl rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl"
       >
         {zoomAsset && (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-4">
-              <h1 id={`${uid}-zoom-title`} className="text-sm font-bold text-slate-900">
+              <h2 id={`${uid}-zoom-title`} className="text-sm font-bold text-slate-900">
                 {zoomAsset.title}
-              </h1>
+              </h2>
               <form method="dialog">
                 <button
                   type="submit"

@@ -39,14 +39,18 @@ export default function HistoryAuditTab({ inspections, loading, onRefresh }) {
   }, [inspections, searchText, productFilter, recFilter, statusFilter]);
 
   useEffect(() => {
-    if (!selectedId && filtered.length > 0) {
+    if (filtered.length === 0) {
+      if (selectedId !== null) setSelectedId(null);
+      return;
+    }
+    if (!selectedId || !filtered.some((item) => item.inspection_id === selectedId)) {
       setSelectedId(filtered[0].inspection_id);
     }
   }, [filtered, selectedId]);
 
   const selected = useMemo(
-    () => inspections.find((item) => item.inspection_id === selectedId) || null,
-    [inspections, selectedId]
+    () => filtered.find((item) => item.inspection_id === selectedId) || null,
+    [filtered, selectedId]
   );
 
   useEffect(() => {
@@ -255,7 +259,9 @@ export default function HistoryAuditTab({ inspections, loading, onRefresh }) {
                           {item.product_id}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono font-semibold text-slate-900">
-                          {item.anomaly_score.toFixed(4)}
+                          {item.anomaly_score != null && Number.isFinite(Number(item.anomaly_score))
+                            ? Number(item.anomaly_score).toFixed(4)
+                            : "—"}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2.5">
                           <TriageIndicator recommendation={item.ai_recommendation} compact />
@@ -442,7 +448,7 @@ export default function HistoryAuditTab({ inspections, loading, onRefresh }) {
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
                 <div className="mb-1.5 font-semibold text-slate-800">Blockchain Audit Trail</div>
                 <ul className="space-y-1.5">
-                  {selected.blockchain_records.map((rec) => (
+                  {(selected.blockchain_records || []).map((rec) => (
                     <li
                       key={rec.record_id}
                       className="rounded-lg border border-slate-200 bg-white px-2.5 py-2"

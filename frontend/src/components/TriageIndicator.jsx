@@ -45,8 +45,20 @@ export default function TriageIndicator({
     );
   }
 
-  const maxAxis = Math.max(1.0, Number(score || 0) * 1.1, Number(tHigh || 0.6) * 1.3);
-  const pct = (val) => `${Math.max(0, Math.min(100, (Number(val || 0) / maxAxis) * 100))}%`;
+  const numScore = Number(score);
+  const validScore = score != null && Number.isFinite(numScore);
+  const numLow = Number(tLow);
+  const numHigh = Number(tHigh);
+  const validBounds =
+    tLow != null && tHigh != null && Number.isFinite(numLow) && Number.isFinite(numHigh);
+
+  const maxAxis = Math.max(
+    1.0,
+    validScore ? numScore * 1.1 : 0,
+    validBounds ? numHigh * 1.3 : 0.6
+  );
+  const toFraction = (val) => Math.max(0, Math.min(100, (Number(val || 0) / maxAxis) * 100));
+  const pct = (val) => `${toFraction(val)}%`;
 
   return (
     <div className={`rounded-xl border p-4 ${cfg.badgeClass}`}>
@@ -63,39 +75,41 @@ export default function TriageIndicator({
             Anomaly Score
           </div>
           <div className="font-mono text-2xl font-bold tabular-nums">
-            {Number(score).toFixed(4)}
+            {validScore ? numScore.toFixed(4) : "—"}
           </div>
         </div>
       </div>
 
-      {tLow != null && tHigh != null && (
+      {validBounds && (
         <div className="mt-4">
           <div className="relative h-3 w-full overflow-hidden rounded-full bg-white/80 ring-1 ring-inset ring-black/10">
             <div
               className="absolute inset-y-0 left-0 bg-emerald-200/80"
-              style={{ width: pct(tLow) }}
+              style={{ width: pct(numLow) }}
             />
             <div
               className="absolute inset-y-0 bg-amber-200/80"
               style={{
-                left: pct(tLow),
-                width: `calc(${pct(tHigh)} - ${pct(tLow)})`,
+                left: pct(numLow),
+                width: `${Math.max(0, toFraction(numHigh) - toFraction(numLow))}%`,
               }}
             />
             <div
               className="absolute inset-y-0 right-0 bg-rose-200/70"
-              style={{ left: pct(tHigh) }}
+              style={{ left: pct(numHigh) }}
             />
-            <div
-              className={`absolute top-0 bottom-0 w-1.5 -translate-x-1/2 rounded-full ${cfg.barClass} ring-2 ring-white`}
-              style={{ left: pct(score) }}
-              aria-label={`Anomaly score ${Number(score).toFixed(4)}`}
-            />
+            {validScore && (
+              <div
+                className={`absolute top-0 bottom-0 w-1.5 -translate-x-1/2 rounded-full ${cfg.barClass} ring-2 ring-white`}
+                style={{ left: pct(numScore) }}
+                aria-label={`Anomaly score ${numScore.toFixed(4)}`}
+              />
+            )}
           </div>
           <div className="mt-1.5 flex items-center justify-between font-mono text-[11px] opacity-85">
             <span>0.0000</span>
-            <span>T_low: {Number(tLow).toFixed(4)}</span>
-            <span>T_high: {Number(tHigh).toFixed(4)}</span>
+            <span>T_low: {numLow.toFixed(4)}</span>
+            <span>T_high: {numHigh.toFixed(4)}</span>
             <span>{maxAxis.toFixed(2)}</span>
           </div>
         </div>

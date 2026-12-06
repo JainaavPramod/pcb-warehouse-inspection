@@ -36,20 +36,7 @@ export default function App() {
   const [shipments, setShipments] = useState([]);
   const [inspections, setInspections] = useState([]);
   const [loadingInspections, setLoadingInspections] = useState(false);
-
-  const refreshHealth = useCallback(async () => {
-    setRefreshingHealth(true);
-    try {
-      const data = await fetchHealth();
-      setHealth(data);
-      setHealthError("");
-    } catch (err) {
-      setHealth(null);
-      setHealthError(err.message || "API offline");
-    } finally {
-      setRefreshingHealth(false);
-    }
-  }, []);
+  const wasOfflineRef = useRef(false);
 
   const refreshCoreData = useCallback(async () => {
     setLoadingInspections(true);
@@ -68,6 +55,25 @@ export default function App() {
       setLoadingInspections(false);
     }
   }, []);
+
+  const refreshHealth = useCallback(async () => {
+    setRefreshingHealth(true);
+    try {
+      const data = await fetchHealth();
+      setHealth(data);
+      setHealthError("");
+      if (wasOfflineRef.current) {
+        wasOfflineRef.current = false;
+        refreshCoreData();
+      }
+    } catch (err) {
+      wasOfflineRef.current = true;
+      setHealth(null);
+      setHealthError(err.message || "API offline");
+    } finally {
+      setRefreshingHealth(false);
+    }
+  }, [refreshCoreData]);
 
   useEffect(() => {
     refreshHealth();
