@@ -3,16 +3,24 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+.pytest_cache/
 
-# Large datasets & model weights
+# Large datasets, runtime uploads, local DBs & model weights
 data/raw/
 data/processed/
+data/uploads/
+data/warehouse_inspection.db
+data/*.db
+*.db
+*.sqlite
+*.sqlite3
 exported_models/
 *.tar
 *.ckpt
 *.pt
 *.pth
 *.onnx
+*.onnx.data
 
 # Node / React / Hardhat
 node_modules/
