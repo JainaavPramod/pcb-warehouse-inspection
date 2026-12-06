@@ -9,7 +9,7 @@ venv/
 data/raw/
 data/processed/
 data/uploads/
-data/demo_samples/
+data/test_samples/
 data/warehouse_inspection.db
 data/*.db
 *.db

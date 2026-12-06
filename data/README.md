@@ -1,6 +1,6 @@
 # Dataset Setup (Amazon Science VisA)
 
-This directory holds dataset documentation and split metadata. Raw archives and extracted images are excluded from Git via `.gitignore` (`data/raw/`, `data/processed/`, `*.tar`).
+This directory holds dataset documentation, split metadata references, and local runtime/test files (large archives, uploads, test samples, and SQLite databases are excluded from Git via `.gitignore`).
 
 ## Official Source & Attribution
 
@@ -17,4 +17,4 @@ Only the four Printed Circuit Board subsets are used in this project:
 - `pcb3`
 - `pcb4`
 
-Run `notebooks/01_visa_dataset_audit.ipynb` on Google Colab to download, extract, audit, binarize masks (`mask > 0`), and generate leak-free 30% calibration / 70% test splits.
+Run `notebooks/01_visa_dataset_audit.ipynb` to download, extract, audit, binarize masks (`mask > 0`), and generate leak-free 30% calibration / 70% test splits, or run `.venv/bin/python scripts/fetch_test_samples.py` to fetch held-out unseen `test` split images locally into `data/test_samples/`.

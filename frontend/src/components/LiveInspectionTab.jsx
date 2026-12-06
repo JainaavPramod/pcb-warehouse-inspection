@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import {
   createShipment,
-  fetchDemoSamples,
+  fetchTestSamples,
   resolveAssetUrl,
   runInspection,
   submitDecision,
@@ -41,7 +41,7 @@ export default function LiveInspectionTab({
   const [previewUrl, setPreviewUrl] = useState("");
   const [dragActive, setDragActive] = useState(false);
 
-  const [demoSamples, setDemoSamples] = useState([]);
+  const [testSamples, setTestSamples] = useState([]);
   const [loadingSampleName, setLoadingSampleName] = useState("");
   const [activeSampleFilename, setActiveSampleFilename] = useState("");
 
@@ -64,12 +64,12 @@ export default function LiveInspectionTab({
 
   useEffect(() => {
     let active = true;
-    fetchDemoSamples()
+    fetchTestSamples()
       .then((list) => {
-        if (active && Array.isArray(list)) setDemoSamples(list);
+        if (active && Array.isArray(list)) setTestSamples(list);
       })
       .catch(() => {
-        // Demo samples bar gracefully hides if unavailable
+        // Held-out test samples panel gracefully hides if unavailable
       });
     return () => {
       active = false;
@@ -114,10 +114,23 @@ export default function LiveInspectionTab({
 
   const activeProduct = products.find((p) => p.product_id === selectedProductId) || null;
 
-  const filteredDemoSamples = useMemo(() => {
+  const filteredTestSamples = useMemo(() => {
     if (!activeProduct) return [];
-    return demoSamples.filter((s) => s.subset === activeProduct.pcb_subset);
-  }, [demoSamples, activeProduct]);
+    return testSamples.filter((s) => s.subset === activeProduct.pcb_subset);
+  }, [testSamples, activeProduct]);
+
+  const groupedTestSamples = useMemo(() => {
+    const normal = [];
+    const defective = [];
+    for (const sample of filteredTestSamples) {
+      if (sample.label === "Normal") {
+        normal.push(sample);
+      } else {
+        defective.push(sample);
+      }
+    }
+    return { normal, defective };
+  }, [filteredTestSamples]);
 
   function handleFilePicked(file) {
     if (!file) return;
@@ -198,7 +211,7 @@ export default function LiveInspectionTab({
       return;
     }
     if (!selectedFile) {
-      setErrorMsg("Please upload a PCB image or quick-load a held-out sample to inspect.");
+      setErrorMsg("Please upload a PCB image or select a held-out test sample to inspect.");
       return;
     }
 
@@ -444,65 +457,78 @@ export default function LiveInspectionTab({
               )}
             </div>
 
-            {/* Quick Load Held-Out VisA Test Sample Bar */}
-            {filteredDemoSamples.length > 0 && (
+            {/* Held-Out VisA Test Samples Panel */}
+            {filteredTestSamples.length > 0 && (
               <div className="rounded-xl border border-sky-200/80 bg-sky-50/45 p-3">
-                <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
                     <Sparkles className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
-                    <span>Quick Load Held-Out VisA Test Sample</span>
+                    <span>Held-Out VisA Test Samples</span>
                   </div>
                   <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-sky-800 ring-1 ring-sky-200">
-                    {activeProduct?.pcb_subset} unseen split
+                    {activeProduct?.pcb_subset} · {filteredTestSamples.length} unseen
                   </span>
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {filteredDemoSamples.map((sample) => {
-                    const isNormal = sample.label === "Normal";
-                    const sampleKey = `${sample.subset}/${sample.filename}`;
-                    const isActive = activeSampleFilename === sampleKey;
-                    const isLoading = loadingSampleName === sample.filename;
-                    return (
-                      <button
-                        key={sampleKey}
-                        type="button"
-                        disabled={Boolean(loadingSampleName)}
-                        onClick={() => handleQuickLoadSample(sample)}
-                        className={`flex items-center gap-2.5 rounded-lg border p-2 text-left transition ${
-                          isActive
-                            ? "border-sky-600 bg-white ring-2 ring-sky-200"
-                            : "border-slate-200 bg-white hover:border-sky-300 hover:bg-slate-50"
-                        }`}
-                      >
-                        <img
-                          src={resolveAssetUrl(sample.preview_url)}
-                          alt={`${sample.label} ${sample.subset} test sample`}
-                          className="h-11 w-11 shrink-0 rounded-md border border-slate-200 bg-slate-950 object-cover"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1">
-                            {isNormal ? (
-                              <CheckCircle2
-                                className="h-3.5 w-3.5 shrink-0 text-emerald-600"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <AlertTriangle
-                                className="h-3.5 w-3.5 shrink-0 text-rose-600"
-                                aria-hidden="true"
-                              />
-                            )}
-                            <span className="truncate text-xs font-bold text-slate-900">
-                              {isNormal ? "Normal Test PCB" : "Defective Test PCB"}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 truncate font-mono text-[10px] text-slate-500">
-                            {isLoading ? "Loading..." : sample.filename}
-                          </div>
+                <div className="max-h-64 space-y-2.5 overflow-y-auto overscroll-contain pr-0.5">
+                  {[
+                    { key: "normal", title: "Normal", items: groupedTestSamples.normal, isNormal: true },
+                    { key: "defective", title: "Defective", items: groupedTestSamples.defective, isNormal: false },
+                  ]
+                    .filter((grp) => grp.items.length > 0)
+                    .map((grp) => (
+                      <div key={grp.key}>
+                        <div className="mb-1 flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                          {grp.isNormal ? (
+                            <CheckCircle2 className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                          ) : (
+                            <AlertTriangle className="h-3 w-3 text-rose-600" aria-hidden="true" />
+                          )}
+                          <span>
+                            {grp.title} ({grp.items.length})
+                          </span>
                         </div>
-                      </button>
-                    );
-                  })}
+                        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                          {grp.items.map((sample) => {
+                            const sampleKey = `${sample.subset}/${sample.filename}`;
+                            const isActive = activeSampleFilename === sampleKey;
+                            const isLoading = loadingSampleName === sample.filename;
+                            const shortName = sample.filename.replace(/^(normal|anomaly)_/i, "");
+                            return (
+                              <button
+                                key={sampleKey}
+                                type="button"
+                                disabled={Boolean(loadingSampleName)}
+                                onClick={() => handleQuickLoadSample(sample)}
+                                title={`Load ${grp.title} test sample (${sample.filename})`}
+                                className={`flex min-w-0 items-center gap-2 rounded-lg border p-1.5 text-left transition ${
+                                  isActive
+                                    ? "border-sky-600 bg-white ring-2 ring-sky-200"
+                                    : "border-slate-200 bg-white hover:border-sky-300 hover:bg-slate-50"
+                                }`}
+                              >
+                                <img
+                                  src={resolveAssetUrl(sample.preview_url)}
+                                  alt={`${grp.title} ${sample.subset} test sample ${sample.filename}`}
+                                  className="h-9 w-9 shrink-0 rounded border border-slate-200 bg-slate-950 object-cover"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div
+                                    className={`truncate text-[11px] font-bold ${
+                                      grp.isNormal ? "text-emerald-800" : "text-rose-800"
+                                    }`}
+                                  >
+                                    {grp.title}
+                                  </div>
+                                  <div className="truncate font-mono text-[10px] text-slate-500">
+                                    {isLoading ? "Loading..." : shortName}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
                 </div>
               </div>
             )}
@@ -624,9 +650,9 @@ export default function LiveInspectionTab({
               Ready for Incoming PCB Inspection
             </h2>
             <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
-              Select a shipment and PCB profile on the left, click a{" "}
+              Select a shipment and PCB profile on the left, select a{" "}
               <strong className="text-slate-700">Normal</strong> or{" "}
-              <strong className="text-slate-700">Defective</strong> held-out VisA sample chip (or
+              <strong className="text-slate-700">Defective</strong> held-out VisA test sample (or
               upload your own board image), and run live EfficientAD ONNX inference with automatic
               Stage-1 blockchain anchoring.
             </p>

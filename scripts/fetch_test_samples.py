@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """
-Extract ONLY 2 held-out 'test' split images (1 Normal + 1 Anomalous) per PCB subset
-(8 images total) into data/demo_samples/ from VisA_20220922.tar.
+Extract held-out 'test' split PCB images (Normal + Anomalous per subset) into
+data/test_samples/ from VisA_20220922.tar.
 
-Supports fast HTTP Range tar-header scanning (downloading only ~10 MB of headers and
-the 8 target JPEGs instead of the full 1.8 GB archive) with automatic fallback to
-full-archive streaming/download when Range requests are unavailable.
+By default (--per-class 3), selects 3 Normal + 3 Anomalous images per PCB subset
+(24 unseen test images total) strictly from the `test` split in
+artifacts/evaluation/pcb{1..4}_splits.csv.
+
+Supports fast HTTP Range tar-header scanning (downloading only the pcb1-pcb4 tar
+headers and target JPEGs instead of the full 1.84 GiB archive) with automatic
+fallback to local files or full-archive download when Range requests fail.
 """
 
 from __future__ import annotations
@@ -29,15 +33,22 @@ PCB_SUBSETS = ("pcb1", "pcb2", "pcb3", "pcb4")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EVAL_DIR = PROJECT_ROOT / "artifacts" / "evaluation"
-DEMO_DIR = PROJECT_ROOT / "data" / "demo_samples"
+TEST_SAMPLES_DIR = PROJECT_ROOT / "data" / "test_samples"
 
 
-def select_held_out_samples(eval_dir: Path, sample_index: int = 0) -> dict[str, dict[str, str]]:
+def select_held_out_samples(
+    eval_dir: Path,
+    sample_index: int = 0,
+    per_class: int = 3,
+) -> dict[str, dict[str, list[str]]]:
     """
-    Strictly select 1 Normal and 1 Anomalous image from the 'test' split in
-    artifacts/evaluation/pcb{1..4}_splits.csv.
+    Strictly select `per_class` Normal and `per_class` Anomalous images from
+    the 'test' split in artifacts/evaluation/pcb{1..4}_splits.csv.
     """
-    selected: dict[str, dict[str, str]] = {}
+    if per_class < 1:
+        raise ValueError(f"--per-class must be >= 1, got {per_class}")
+
+    selected: dict[str, dict[str, list[str]]] = {}
     for subset in PCB_SUBSETS:
         csv_path = eval_dir / f"{subset}_splits.csv"
         if not csv_path.exists():
@@ -57,10 +68,21 @@ def select_held_out_samples(eval_dir: Path, sample_index: int = 0) -> dict[str, 
 
         if not normal_test or not anomaly_test:
             raise RuntimeError(f"Insufficient held-out test samples in {csv_path}")
+        if per_class > len(normal_test) or per_class > len(anomaly_test):
+            raise ValueError(
+                f"Requested --per-class {per_class} exceeds test split size for {subset} "
+                f"(normal={len(normal_test)}, anomaly={len(anomaly_test)})"
+            )
 
         selected[subset] = {
-            "normal": normal_test[sample_index % len(normal_test)],
-            "anomaly": anomaly_test[sample_index % len(anomaly_test)],
+            "normal": [
+                normal_test[(sample_index + offset) % len(normal_test)]
+                for offset in range(per_class)
+            ],
+            "anomaly": [
+                anomaly_test[(sample_index + offset) % len(anomaly_test)]
+                for offset in range(per_class)
+            ],
         }
     return selected
 
@@ -150,7 +172,7 @@ def _binary_search_prefix_bounds(
 def _extract_via_http_range(target_map: dict[str, Path]) -> list[Path] | None:
     """
     Use HTTP Range requests to walk only 512-byte tar headers across the pcb1-pcb4
-    section of VisA_20220922.tar and download ONLY the 8 selected target images.
+    section of VisA_20220922.tar and download ONLY the selected target images.
     """
     session = _make_session()
     head = session.head(VISA_URL, allow_redirects=True, timeout=20)
@@ -253,41 +275,60 @@ def download_visa_tar(dest_tar: Path) -> None:
             out.write(chunk)
 
 
-def extract_selected_samples(selected: dict[str, dict[str, str]], out_dir: Path) -> list[Path]:
-    """Extract only the 8 selected held-out test images into `data/demo_samples/{pcb1..pcb4}/`."""
+def _prune_stale_files(out_dir: Path, expected_paths: set[Path]) -> None:
+    """Remove stale files under `out_dir/{pcb1..pcb4}` not in the current selection."""
+    expected_resolved = {p.resolve() for p in expected_paths}
+    for subset in PCB_SUBSETS:
+        subset_dir = out_dir / subset
+        if not subset_dir.is_dir():
+            continue
+        for existing in subset_dir.iterdir():
+            if existing.is_file() and existing.resolve() not in expected_resolved:
+                existing.unlink()
+
+
+def extract_selected_samples(selected: dict[str, dict[str, list[str]]], out_dir: Path) -> list[Path]:
+    """Extract only the selected held-out test images into `data/test_samples/{pcb1..pcb4}/`."""
     out_dir.mkdir(parents=True, exist_ok=True)
     target_map: dict[str, Path] = {}
-    for subset, pair in selected.items():
+    for subset, classes in selected.items():
         subset_dir = out_dir / subset
         subset_dir.mkdir(parents=True, exist_ok=True)
         for kind in ("normal", "anomaly"):
-            rel = pair[kind]
-            target_map[rel] = subset_dir / f"{kind}_{Path(rel).name}"
+            for rel in classes[kind]:
+                target_map[rel] = subset_dir / f"{kind}_{Path(rel).name}"
+
+    expected_paths = set(target_map.values())
 
     # Fast path 1: local extracted VisA dataset already exists
     local_visa_root = PROJECT_ROOT / "data" / "raw" / "visa"
     if all((local_visa_root / rel).exists() for rel in target_map):
-        print(f"Found local VisA files at {local_visa_root}; copying 8 held-out test samples...")
+        print(
+            f"Found local VisA files at {local_visa_root}; "
+            f"copying {len(target_map)} held-out test samples..."
+        )
         saved = []
         for rel, dst in target_map.items():
             shutil.copy2(local_visa_root / rel, dst)
             saved.append(dst)
+        _prune_stale_files(out_dir, expected_paths)
         return saved
 
-    # Fast path 2: targeted HTTP Range extraction (avoids downloading all 1.84 GB)
+    # Fast path 2: targeted HTTP Range extraction (avoids downloading all 1.84 GiB)
     try:
         range_saved = _extract_via_http_range(target_map)
         if range_saved is not None:
+            _prune_stale_files(out_dir, expected_paths)
             return range_saved
     except Exception as exc:
         print(f"Targeted HTTP Range extraction failed ({exc}); falling back to full tar download.")
 
     saved_paths: list[Path] = []
-    with tempfile.TemporaryDirectory(prefix="visa_demo_") as tmp_dir:
+    with tempfile.TemporaryDirectory(prefix="visa_test_samples_") as tmp_dir:
         tar_path = Path(tmp_dir) / "VisA_20220922.tar"
         download_visa_tar(tar_path)
 
-        print("Scanning archive for the 8 selected held-out test images...")
+        print(f"Scanning archive for the {len(target_map)} selected held-out test images...")
         remaining = dict(target_map)
         with tarfile.open(tar_path, mode="r:") as tf:
             for member in tf:
@@ -310,35 +351,51 @@ def extract_selected_samples(selected: dict[str, dict[str, str]], out_dir: Path)
             raise RuntimeError(f"Missing expected files in VisA archive: {sorted(remaining)}")
         print("Temporary VisA archive removed automatically.")
 
+    _prune_stale_files(out_dir, expected_paths)
     return saved_paths
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Fetch 8 held-out VisA test PCB images (1 normal + 1 anomalous per subset)."
+        description=(
+            "Fetch held-out VisA test PCB images strictly from the unseen 'test' split "
+            "(default: 3 normal + 3 anomalous per subset = 24 images total)."
+        )
+    )
+    parser.add_argument(
+        "--per-class",
+        type=int,
+        default=3,
+        help="Number of Normal and Anomalous test images to extract per PCB subset (default: 3).",
     )
     parser.add_argument(
         "--sample-index",
         type=int,
         default=0,
-        help="Deterministic index within each subset's test split (default: 0).",
+        help="Deterministic starting index within each subset's test split (default: 0).",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Print the 8 selected held-out test image paths without downloading.",
+        help="Print the selected held-out test image paths without downloading.",
     )
     args = parser.parse_args(argv)
 
-    selected = select_held_out_samples(EVAL_DIR, sample_index=args.sample_index)
+    selected = select_held_out_samples(
+        EVAL_DIR,
+        sample_index=args.sample_index,
+        per_class=args.per_class,
+    )
     if args.dry_run:
         print("Selected held-out 'test' split samples (dry-run):")
-        for subset, pair in selected.items():
-            print(f"  {subset}: normal={pair['normal']} | anomaly={pair['anomaly']}")
+        for subset, classes in selected.items():
+            print(f"  {subset}:")
+            print(f"    normal ({len(classes['normal'])}): {', '.join(classes['normal'])}")
+            print(f"    anomaly ({len(classes['anomaly'])}): {', '.join(classes['anomaly'])}")
         return 0
 
-    saved = extract_selected_samples(selected, DEMO_DIR)
-    print(f"\nSaved {len(saved)} demo images under {DEMO_DIR.relative_to(PROJECT_ROOT)}/")
+    saved = extract_selected_samples(selected, TEST_SAMPLES_DIR)
+    print(f"\nSaved {len(saved)} held-out test images under {TEST_SAMPLES_DIR.relative_to(PROJECT_ROOT)}/")
     return 0
 
 

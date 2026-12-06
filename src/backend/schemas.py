@@ -194,7 +194,7 @@ class InspectionOut(BaseModel):
     blockchain_records: list[BlockchainRecordOut] = Field(default_factory=list)
 
 
-class DemoSampleOut(BaseModel):
+class TestSampleOut(BaseModel):
     product_id: str
     subset: str
     label: Literal["Normal", "Anomalous"]
@@ -202,7 +202,7 @@ class DemoSampleOut(BaseModel):
     preview_url: str
 
 
-class TamperDemoOut(BaseModel):
+class TamperTestOut(BaseModel):
     inspection_id: str
     tamper_active: bool
     backup_exists: bool

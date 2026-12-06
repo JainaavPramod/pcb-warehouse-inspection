@@ -342,7 +342,7 @@ warehouse-receiving-inspection/
 - **Phase 3 — Backend & Database:** Build FastAPI server, 6-table SQLAlchemy schema, EfficientAD inference endpoint with heatmap generation, and triage logic.
 - **Phase 4 — Blockchain Integration:** Write and deploy the two-stage Solidity contract on local Hardhat, wire canonical SHA-256 hashing and Web3.py calls into FastAPI.
 - **Phase 5 — Frontend Dashboard:** Build the React UI for shipment/product selection, image upload, heatmap viewer, human review queue, and tamper-verification button.
-- **Phase 6 — End-to-End Testing & Documentation:** Run full demo test (including a live tamper test), export all charts/tables, and finalize academic report and slides.
+- **Phase 6 — End-to-End Testing & Documentation:** Run full end-to-end verification tests (including a live evidence integrity tamper test), export all charts/tables, and finalize documentation.
 
 ---
 

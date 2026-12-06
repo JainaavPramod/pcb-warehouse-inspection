@@ -90,11 +90,11 @@ export default function HistoryAuditTab({ inspections, loading, onRefresh }) {
     }
   }
 
-  const isTamperDemoActive = Boolean(
+  const isTamperTestActive = Boolean(
     selected?.has_tamper_backup || (verifyResult && verifyResult.verdict === "TAMPERED")
   );
 
-  async function handleToggleTamperDemo() {
+  async function handleToggleIntegrityTest() {
     if (!selected) return;
     setTamperLoading(true);
     setVerifyError("");
@@ -111,7 +111,7 @@ export default function HistoryAuditTab({ inspections, loading, onRefresh }) {
       await handleVerify(selected.inspection_id);
       await onRefresh();
     } catch (err) {
-      setVerifyError(err.message || "Tamper demo operation failed");
+      setVerifyError(err.message || "Evidence integrity test operation failed");
     } finally {
       setTamperLoading(false);
     }
@@ -305,10 +305,10 @@ export default function HistoryAuditTab({ inspections, loading, onRefresh }) {
                             </button>
                             {item.has_tamper_backup && (
                               <span
-                                title="Simulated 1-byte tamper demo active"
+                                title="Simulated 1-byte file corruption active"
                                 className="ml-1.5 inline-block rounded bg-rose-100 px-1 py-0.5 text-[9px] font-bold text-rose-700"
                               >
-                                DEMO TAMPER
+                                TAMPER TEST
                               </span>
                             )}
                           </th>
@@ -355,7 +355,7 @@ export default function HistoryAuditTab({ inspections, loading, onRefresh }) {
             </div>
           </section>
 
-          {/* Detail, Blockchain Audit & Live Tamper Demo Panel */}
+          {/* Detail, Blockchain Audit & Evidence Integrity Test Panel */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs xl:col-span-6">
             {!selected ? (
               <div className="flex h-full min-h-96 flex-col items-center justify-center text-center text-slate-500">
@@ -417,27 +417,27 @@ export default function HistoryAuditTab({ inspections, loading, onRefresh }) {
 
                       <button
                         type="button"
-                        onClick={handleToggleTamperDemo}
+                        onClick={handleToggleIntegrityTest}
                         disabled={tamperLoading || verifying}
-                        title="Safe reversible demonstration: flips 1 byte on disk (with .orig.bak backup) and re-runs verification"
+                        title="Evidence Integrity Test: backs up original file to .orig.bak and flips 1 byte on disk to verify hash mismatch detection"
                         className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${
-                          isTamperDemoActive
+                          isTamperTestActive
                             ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                             : "border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100"
                         }`}
                       >
-                        {isTamperDemoActive ? (
+                        {isTamperTestActive ? (
                           <>
                             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>
-                              {tamperLoading ? "Restoring..." : "Restore Original Evidence"}
+                              {tamperLoading ? "Restoring..." : "Restore Original File"}
                             </span>
                           </>
                         ) : (
                           <>
                             <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>
-                              {tamperLoading ? "Simulating..." : "Simulate 1-Byte File Tamper"}
+                              {tamperLoading ? "Simulating..." : "Simulate 1-Byte File Corruption"}
                             </span>
                           </>
                         )}
@@ -447,7 +447,7 @@ export default function HistoryAuditTab({ inspections, loading, onRefresh }) {
 
                   {tamperMsg && (
                     <div className="mt-2.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] font-medium text-sky-900">
-                      <strong>Live Tamper Demo:</strong> {tamperMsg}
+                      <strong>Evidence Integrity Test:</strong> {tamperMsg}
                     </div>
                   )}
 

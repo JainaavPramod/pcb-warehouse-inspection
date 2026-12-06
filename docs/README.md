@@ -1,3 +1,3 @@
 # Documentation
 
-Placeholder directory for architecture, dataset audit, model training, and experiment documentation.
+Experimental evaluation report (`EVALUATION_REPORT.md`) compiled from `artifacts/evaluation/` outputs via `src/evaluation/compile_metrics_pack.py`.

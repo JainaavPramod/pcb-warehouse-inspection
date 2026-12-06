@@ -1,3 +1,3 @@
 # Frontend
 
-Placeholder directory for the React + Vite warehouse inspection dashboard (to be implemented in Phase 5).
+React 19 + Vite + Tailwind CSS dashboard (`frontend/src/`) for PCB warehouse receiving inspection, defect localization, evidence integrity verification, product/shipment management, and evaluation analytics.

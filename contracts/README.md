@@ -1,3 +1,3 @@
 # Contracts
 
-Placeholder directory for the Hardhat project and Solidity two-stage inspection provenance contract (to be implemented in Phase 4).
+Hardhat project containing `contracts/InspectionProvenance.sol` (two-stage inspection provenance ledger), deployment script `scripts/deploy.js`, and contract unit tests in `test/InspectionProvenance.test.js`.

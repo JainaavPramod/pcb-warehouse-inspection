@@ -1,3 +1,3 @@
 # Configs
 
-Placeholder directory for dataset, model training, and selective-prediction triage threshold configurations.
+Runtime deployment configuration (`blockchain_deployment.json`) written by `contracts/scripts/deploy.js` with the active `InspectionProvenance` contract address, network metadata, and ABI.

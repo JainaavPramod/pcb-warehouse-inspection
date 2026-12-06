@@ -1,1 +1,1 @@
-"""FastAPI backend application package (to be implemented in Phase 3)."""
+"""FastAPI backend application, ORM models, and Pydantic schemas."""

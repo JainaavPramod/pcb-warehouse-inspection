@@ -28,7 +28,6 @@ from src.backend.models import (
     seed_initial_data,
 )
 from src.backend.schemas import (
-    DemoSampleOut,
     HealthOut,
     HumanDecisionCreate,
     InspectionOut,
@@ -36,7 +35,8 @@ from src.backend.schemas import (
     ProductOut,
     ShipmentCreate,
     ShipmentOut,
-    TamperDemoOut,
+    TamperTestOut,
+    TestSampleOut,
     VerifyInspectionOut,
 )
 from src.blockchain.client import (
@@ -57,7 +57,7 @@ from src.models.onnx_inference import (
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
 EVAL_DIR = PROJECT_ROOT / "artifacts" / "evaluation"
 FIGURES_DIR = PROJECT_ROOT / "artifacts" / "figures"
-DEMO_SAMPLES_DIR = PROJECT_ROOT / "data" / "demo_samples"
+TEST_SAMPLES_DIR = PROJECT_ROOT / "data" / "test_samples"
 SUBSET_TO_PRODUCT_ID = {
     "pcb1": "PCB-001",
     "pcb2": "PCB-002",
@@ -66,10 +66,10 @@ SUBSET_TO_PRODUCT_ID = {
 }
 
 
-def get_demo_samples_dir() -> Path:
-    """Resolve held-out VisA demo samples directory (supports overriding via environment)."""
-    env_dir = os.getenv("DEMO_SAMPLES_DIR")
-    return Path(env_dir) if env_dir else DEMO_SAMPLES_DIR
+def get_test_samples_dir() -> Path:
+    """Resolve held-out VisA test samples directory (supports overriding via environment)."""
+    env_dir = os.getenv("TEST_SAMPLES_DIR")
+    return Path(env_dir) if env_dir else TEST_SAMPLES_DIR
 
 
 def get_uploads_dir() -> Path:
@@ -254,12 +254,12 @@ def create_app() -> FastAPI:
         name="static_figures",
     )
 
-    demo_samples_dir = get_demo_samples_dir()
-    if demo_samples_dir.exists():
+    test_samples_dir = get_test_samples_dir()
+    if test_samples_dir.exists():
         application.mount(
-            "/static/demo_samples",
-            StaticFiles(directory=str(demo_samples_dir)),
-            name="static_demo_samples",
+            "/static/test_samples",
+            StaticFiles(directory=str(test_samples_dir)),
+            name="static_test_samples",
         )
 
     @application.get("/api/health", response_model=HealthOut, tags=["System"])
@@ -737,14 +737,14 @@ def create_app() -> FastAPI:
             details=details,
         )
 
-    @application.get("/api/demo/samples", response_model=list[DemoSampleOut], tags=["Demo"])
-    def list_demo_samples() -> list[DemoSampleOut]:
-        """List held-out unseen VisA test PCB images stored in data/demo_samples/{pcb1..pcb4}/."""
-        samples_dir = get_demo_samples_dir()
+    @application.get("/api/test-samples", response_model=list[TestSampleOut], tags=["Test Samples"])
+    def list_test_samples() -> list[TestSampleOut]:
+        """List held-out unseen VisA test PCB images stored in data/test_samples/{pcb1..pcb4}/."""
+        samples_dir = get_test_samples_dir()
         if not samples_dir.exists():
             return []
 
-        samples: list[DemoSampleOut] = []
+        samples: list[TestSampleOut] = []
         for subset in ("pcb1", "pcb2", "pcb3", "pcb4"):
             subset_dir = samples_dir / subset
             if not subset_dir.is_dir():
@@ -761,24 +761,24 @@ def create_app() -> FastAPI:
             for img_path in image_files:
                 label = "Normal" if img_path.stem.lower().startswith("normal") else "Anomalous"
                 samples.append(
-                    DemoSampleOut(
+                    TestSampleOut(
                         product_id=product_id,
                         subset=subset,
                         label=label,
                         filename=img_path.name,
-                        preview_url=f"/static/demo_samples/{subset}/{img_path.name}",
+                        preview_url=f"/static/test_samples/{subset}/{img_path.name}",
                     )
                 )
         return samples
 
     @application.post(
         "/api/inspections/{inspection_id}/simulate-tamper",
-        response_model=TamperDemoOut,
+        response_model=TamperTestOut,
         tags=["Provenance"],
     )
     def simulate_inspection_tamper(
         inspection_id: str, db: Session = Depends(get_db)
-    ) -> TamperDemoOut:
+    ) -> TamperTestOut:
         """
         Safely back up the original image to a sibling `.orig.bak` file (once)
         and flip a single byte so `/verify` catches a live cryptographic hash mismatch.
@@ -808,21 +808,21 @@ def create_app() -> FastAPI:
         tampered[-1] ^= 0x01
         img_file.write_bytes(bytes(tampered))
 
-        return TamperDemoOut(
+        return TamperTestOut(
             inspection_id=inspection_id,
             tamper_active=True,
             backup_exists=True,
-            message="Backed up original image to .orig.bak and flipped 1 byte for tamper demonstration.",
+            message="Backed up original image to .orig.bak and flipped 1 byte for evidence integrity verification.",
         )
 
     @application.post(
         "/api/inspections/{inspection_id}/restore-evidence",
-        response_model=TamperDemoOut,
+        response_model=TamperTestOut,
         tags=["Provenance"],
     )
     def restore_inspection_evidence(
         inspection_id: str, db: Session = Depends(get_db)
-    ) -> TamperDemoOut:
+    ) -> TamperTestOut:
         """Restore the exact original image bytes from `.orig.bak` so `/verify` returns VERIFIED."""
         insp = _load_inspection_or_404(db, inspection_id)
         img_file = _resolve_stored_path(insp.image_path)
@@ -834,7 +834,7 @@ def create_app() -> FastAPI:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Neither stored image nor .orig.bak backup exists for '{inspection_id}'",
                 )
-            return TamperDemoOut(
+            return TamperTestOut(
                 inspection_id=inspection_id,
                 tamper_active=False,
                 backup_exists=False,
@@ -845,7 +845,7 @@ def create_app() -> FastAPI:
         img_file.write_bytes(orig_bytes)
         bak_file.unlink(missing_ok=True)
 
-        return TamperDemoOut(
+        return TamperTestOut(
             inspection_id=inspection_id,
             tamper_active=False,
             backup_exists=False,

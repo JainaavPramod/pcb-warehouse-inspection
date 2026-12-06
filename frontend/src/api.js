@@ -68,8 +68,8 @@ export function createShipment(payload) {
   });
 }
 
-export function fetchDemoSamples() {
-  return requestJson("/api/demo/samples");
+export function fetchTestSamples() {
+  return requestJson("/api/test-samples");
 }
 
 export function runInspection({ shipmentId, productId, file }) {

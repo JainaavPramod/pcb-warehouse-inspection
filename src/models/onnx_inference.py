@@ -8,7 +8,6 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import cv2
 import numpy as np
@@ -108,7 +107,18 @@ class EfficientADOnnxService:
 
     def model_path_for(self, pcb_subset: str) -> Path:
         subset = self._normalize_subset(pcb_subset)
-        return self.models_dir / subset / "exported" / "model.onnx"
+        primary = self.models_dir / subset / "exported" / "model.onnx"
+        if primary.exists():
+            return primary
+        # Fallback for zip exports laid out as exported_models/{subset}/efficientad/model.onnx
+        alt_direct = self.models_dir / subset / "model.onnx"
+        if alt_direct.exists():
+            return alt_direct
+        if self.models_dir == EXPORTED_MODELS_DIR:
+            alt_notebook = PROJECT_ROOT / "exported_models" / subset / "efficientad" / "model.onnx"
+            if alt_notebook.exists():
+                return alt_notebook
+        return primary
 
     def available_subsets(self) -> list[str]:
         """Return subsets whose verified EfficientAD ONNX weights exist on disk."""

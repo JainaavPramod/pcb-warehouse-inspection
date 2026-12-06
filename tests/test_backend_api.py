@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from src.backend import database
 from src.backend.main import create_app
-from src.backend.models import BlockchainRecord, HumanDecision, Inspection, ModelVersion, Product
+from src.backend.models import BlockchainRecord, HumanDecision, Inspection, ModelVersion
 from src.models.onnx_inference import (
     RECOMMENDATION_ACCEPT,
     RECOMMENDATION_HUMAN,
@@ -513,30 +513,36 @@ def test_input_validation_rejects_blank_fields_and_inverted_thresholds(api_conte
     assert blank_ship.status_code == 422
 
 
-def test_demo_samples_endpoint_present_and_absent(
+def test_test_samples_endpoint_present_and_absent(
     api_context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client: TestClient = api_context["client"]
-    samples_dir = PROJECT_ROOT / "data" / "demo_samples"
+    samples_dir = PROJECT_ROOT / "data" / "test_samples"
 
-    resp = client.get("/api/demo/samples")
+    resp = client.get("/api/test-samples")
     assert resp.status_code == 200
     samples = resp.json()
 
     if samples_dir.exists():
-        assert len(samples) == 8
+        expected_files = [
+            p
+            for p in samples_dir.rglob("*")
+            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
+        ]
+        assert len(samples) == len(expected_files)
+        assert len(samples) >= 8
         assert {s["product_id"] for s in samples} == {"PCB-001", "PCB-002", "PCB-003", "PCB-004"}
         assert {s["subset"] for s in samples} == {"pcb1", "pcb2", "pcb3", "pcb4"}
         for s in samples:
             assert s["label"] in {"Normal", "Anomalous"}
-            assert s["preview_url"].startswith("/static/demo_samples/")
+            assert s["preview_url"].startswith("/static/test_samples/")
             img_resp = client.get(s["preview_url"])
             assert img_resp.status_code == 200
             assert len(img_resp.content) > 0
 
-    # When data/demo_samples/ is absent, return empty list cleanly
-    monkeypatch.setenv("DEMO_SAMPLES_DIR", str(tmp_path / "missing_demo_samples"))
-    empty_resp = client.get("/api/demo/samples")
+    # When data/test_samples/ is absent, return empty list cleanly
+    monkeypatch.setenv("TEST_SAMPLES_DIR", str(tmp_path / "missing_test_samples"))
+    empty_resp = client.get("/api/test-samples")
     assert empty_resp.status_code == 200
     assert empty_resp.json() == []
 
@@ -548,7 +554,7 @@ def test_simulate_tamper_and_restore_roundtrip(api_context) -> None:
     assert (
         client.post(
             "/api/shipments",
-            json={"shipment_id": "SHIP-TAMPER-DEMO", "supplier_name": "Demo Supplier"},
+            json={"shipment_id": "SHIP-INTEGRITY-TEST", "supplier_name": "Test Supplier"},
         ).status_code
         == 201
     )
@@ -556,8 +562,8 @@ def test_simulate_tamper_and_restore_roundtrip(api_context) -> None:
     png_bytes = _make_test_pcb_png_bytes(seed=105)
     insp_resp = client.post(
         "/api/inspections",
-        data={"shipment_id": "SHIP-TAMPER-DEMO", "product_id": "PCB-001"},
-        files={"file": ("demo_board.png", png_bytes, "image/png")},
+        data={"shipment_id": "SHIP-INTEGRITY-TEST", "product_id": "PCB-001"},
+        files={"file": ("test_board.png", png_bytes, "image/png")},
     )
     assert insp_resp.status_code == 201
     insp = insp_resp.json()
