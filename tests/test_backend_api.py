@@ -460,3 +460,13 @@ def test_analytics_evaluation_endpoint(api_context) -> None:
     assert len(payload["risk_coverage"]) > 0
     assert len(payload["training_losses"]) == 80
     assert len(payload["registered_model_versions"]) == 8
+
+    fig_resp = client.get("/api/analytics/figures")
+    assert fig_resp.status_code == 200
+    fig_payload = fig_resp.json()
+    assert fig_payload["count"] >= 1
+    assert "model_comparison_metrics.png" in fig_payload["filenames"]
+
+    static_fig = client.get("/static/figures/model_comparison_metrics.png")
+    assert static_fig.status_code == 200
+    assert static_fig.headers["content-type"] == "image/png"

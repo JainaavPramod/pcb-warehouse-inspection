@@ -53,6 +53,7 @@ from src.models.onnx_inference import (
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
 EVAL_DIR = PROJECT_ROOT / "artifacts" / "evaluation"
+FIGURES_DIR = PROJECT_ROOT / "artifacts" / "figures"
 
 
 def get_uploads_dir() -> Path:
@@ -225,6 +226,13 @@ def create_app() -> FastAPI:
         "/static/uploads",
         StaticFiles(directory=str(uploads_dir)),
         name="static_uploads",
+    )
+
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    application.mount(
+        "/static/figures",
+        StaticFiles(directory=str(FIGURES_DIR)),
+        name="static_figures",
     )
 
     @application.get("/api/health", response_model=HealthOut, tags=["System"])
@@ -737,6 +745,39 @@ def create_app() -> FastAPI:
             "training_losses": training_losses,
             "dataset_audit": audit_data,
             "registered_model_versions": registered_models,
+        }
+
+    @application.get("/api/analytics/figures", tags=["Analytics"])
+    def list_analytics_figures() -> dict[str, Any]:
+        """List available Phase 2 PNG figure filenames and static URLs."""
+        if not FIGURES_DIR.exists():
+            return {"base_url": "/static/figures", "count": 0, "filenames": [], "figures": []}
+
+        png_files = sorted(
+            p.name for p in FIGURES_DIR.iterdir() if p.is_file() and p.suffix.lower() == ".png"
+        )
+        figures = []
+        for name in png_files:
+            stem = name[:-4]
+            if "qualitative_heatmaps" in stem:
+                category = "heatmaps"
+            elif "mask_audit" in stem or "overview" in stem:
+                category = "dataset"
+            else:
+                category = "evaluation"
+            figures.append(
+                {
+                    "filename": name,
+                    "url": f"/static/figures/{name}",
+                    "title": stem.replace("_", " ").title(),
+                    "category": category,
+                }
+            )
+        return {
+            "base_url": "/static/figures",
+            "count": len(png_files),
+            "filenames": png_files,
+            "figures": figures,
         }
 
     return application
